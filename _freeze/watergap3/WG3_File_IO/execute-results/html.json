@@ -1,0 +1,15 @@
+{
+  "hash": "b202fe6a639b29c7cc3f33abab97492d",
+  "result": {
+    "engine": "knitr",
+    "markdown": "---\ntitle: File I/O\nexecute:\n  warning: false\n  error: false\n  eval: false\nsidebar:\n  contents: auto\nnumber-sections: true\n---\n\n\n\n# Overview\n\nWaterGAP3 uses the `armadillo` binary format for all data files. The\n`WG3Tools` package provides helper functions for reading and writing these\nfiles: `.fmat` for matrices and `.fvec` for vectors.\n\n\n::: {.cell}\n\n```{.r .cell-code}\nlibrary(WaterGAP3Cpp)\nlibrary(WG3Tools)\n\npath_Root <- \"/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/\"\n\nstr_Continent <- c(\"eu\", \"af\", \"as\", \"au\", \"na\", \"sa\")\nnames(str_Continent) <- str_Continent\n```\n:::\n\n\n# Write a matrix to `.fmat`\n\n\n::: {.cell}\n\n```{.r .cell-code}\nmat_Arma_TEST <- matrix(runif(n_Cell_Conti[\"eu\"] * 10), n_Cell_Conti[\"eu\"], 10)\nsave_fmat(mat_Arma_TEST, paste0(path_Root, \"mat_Arma_TEST.fmat\"))\n```\n:::\n\n\n# Load parameter vectors (`.fvec`) for all continents\n\n\n::: {.cell}\n\n```{.r .cell-code}\nlst_param_INFILT_hbv_beta <- purrr::map(str_Continent, \\(idx_Conti) {\n  load_fvec(paste0(\n    path_Root, \"HydroParam/\",\n    \"param_INFILT_hbv_beta_\", idx_Conti, \".fvec\"\n  ))\n})\n```\n:::\n\n\nThe resulting list, `lst_param_INFILT_hbv_beta`, is used in\n[Getting Started with WaterGAP3](Getting_Started_with_WaterGAP3.qmd#raster-conversion)\nto demonstrate raster conversion.\n",
+    "supporting": [],
+    "filters": [
+      "rmarkdown/pagebreak.lua"
+    ],
+    "includes": {},
+    "engineDependencies": {},
+    "preserve": {},
+    "postProcess": true
+  }
+}

@@ -15,6 +15,8 @@ website:
         href: modelling/index.qmd
       - text: "ML / DL"
         href: mldl/index.qmd
+      - text: "WaterGAP3"
+        href: watergap3/index.qmd
         
   
   sidebar:
@@ -71,6 +73,19 @@ website:
             - mldl/ml_feature_engineering.qmd
             - mldl/ml_clustering.qmd
             - mldl/ml_supervised.qmd
+
+    - id: watergap3
+      collapse-level: 1
+      contents:
+        - section: "WaterGAP3"
+          href: watergap3/index.qmd
+          contents:
+            - watergap3/WG3_Setup.qmd
+            - watergap3/WG3_GetStart.qmd
+            - watergap3/WG3_File_IO.qmd
+            - watergap3/WG3_PreMeteo.qmd
+            - watergap3/WG3_PreWateruse.qmd
+            - watergap3/WG3_PreHydroParam.qmd
 
 format:
   html:

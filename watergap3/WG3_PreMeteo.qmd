@@ -1,0 +1,62 @@
+---
+title: Meteorological Pre-Processing
+execute:
+  warning: false
+  error: false
+sidebar:
+  contents: auto
+number-sections: true
+---
+
+```r
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+# Overview
+
+Before running WaterGAP3, some meteorological inputs may need to be derived
+from the raw meteorological dataset. This page covers two such
+pre-processing steps: net longwave radiation and Leaf Area Index (LAI).
+
+
+```r
+library(HydroGalleryCpp)
+library(WaterGAP3Cpp)
+library(WG3Tools)
+
+path_Root <- "/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/"
+
+mark_Time <- "1979"
+```
+
+# Net longwave radiation
+
+Only required if net longwave radiation is not already included in the
+meteorological dataset.
+
+```r
+purrr::map(str_Continent, \(idx_Conti) {
+  prepare_nettoLongRadiat(
+    idx_Conti, mark_Time,
+    path_MeteoInput = paste0(path_Root, "MeteoInput/"),
+    path_HydroParam = paste0(path_Root, "HydroParam/")
+  )
+})
+```
+
+# Leaf Area Index (LAI)
+
+Simulate LAI for each continent and year before running the main model.
+
+```r
+purrr::map(str_Continent, \(idx_Conti) {
+  run_WaterGAP3_LAI(
+    idx_Conti, mark_Time,
+    path_MeteoInput = paste0(path_Root, "MeteoInput/"),
+    path_HydroParam = paste0(path_Root, "HydroParam/")
+  )
+})
+```

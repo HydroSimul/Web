@@ -1,0 +1,55 @@
+---
+title: File I/O
+execute:
+  warning: false
+  error: false
+  eval: false
+sidebar:
+  contents: auto
+number-sections: true
+---
+
+```r
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+# Overview
+
+WaterGAP3 uses the `armadillo` binary format for all data files. The
+`WG3Tools` package provides helper functions for reading and writing these
+files: `.fmat` for matrices and `.fvec` for vectors.
+
+```r
+library(WaterGAP3Cpp)
+library(WG3Tools)
+
+path_Root <- "/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/"
+
+str_Continent <- c("eu", "af", "as", "au", "na", "sa")
+names(str_Continent) <- str_Continent
+```
+
+# Write a matrix to `.fmat`
+
+```r
+mat_Arma_TEST <- matrix(runif(n_Cell_Conti["eu"] * 10), n_Cell_Conti["eu"], 10)
+save_fmat(mat_Arma_TEST, paste0(path_Root, "mat_Arma_TEST.fmat"))
+```
+
+# Load parameter vectors (`.fvec`) for all continents
+
+```r
+lst_param_INFILT_hbv_beta <- purrr::map(str_Continent, \(idx_Conti) {
+  load_fvec(paste0(
+    path_Root, "HydroParam/",
+    "param_INFILT_hbv_beta_", idx_Conti, ".fvec"
+  ))
+})
+```
+
+The resulting list, `lst_param_INFILT_hbv_beta`, is used in
+[Getting Started with WaterGAP3](WG3_GetStart.qmd)
+to demonstrate raster conversion.

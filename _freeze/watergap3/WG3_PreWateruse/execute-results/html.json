@@ -1,0 +1,15 @@
+{
+  "hash": "88813162791f8fbfbda66254710ee6dd",
+  "result": {
+    "engine": "knitr",
+    "markdown": "---\ntitle: Water-Use Pre-Processing\nexecute:\n  warning: false\n  error: false\n  eval: false\nsidebar:\n  contents: auto\nnumber-sections: true\n---\n\n\n\n# Overview\n\nThis page derives the water-use variables required as calibration model\ninput from the raw water-use data: net water withdrawals for surface and\ngroundwater, and reservoir water demand.\n\nThe resulting files are written to `path_WateruseInput`, which is then\npassed to the water-use runs described in\n[Getting Started with WaterGAP3](Getting_Started_with_WaterGAP3.qmd#run-with-water-use).\n\n\n::: {.cell}\n\n```{.r .cell-code}\nlibrary(WaterGAP3Cpp)\nlibrary(WG3Tools)\n\npath_Root <- \"/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/\"\n\nstr_Continent <- c(\"eu\", \"af\", \"as\", \"au\", \"na\", \"sa\")\nnames(str_Continent) <- str_Continent\n\nmark_Time <- \"1979\"\n```\n:::\n\n\n# Net Withdrawals from Surface and Groundwater\n\n`run_WaterGAP3_Netuse()` computes the net water use taken from surface\nwater and groundwater for each continent and time period, writing the\nresult to `path_WateruseInput`.\n\n\n::: {.cell}\n\n```{.r .cell-code}\npurrr::map(str_Continent, \\(idx_Conti) {\n  run_WaterGAP3_Netuse(\n    idx_Conti, mark_Time,\n    path_WateruseInput = paste0(path_Root, \"WateruseInput/\"),\n    path_HydroParam    = paste0(path_Root, \"HydroParam/\")\n  )\n})\n```\n:::\n\n\n# Reservoir Water Demand\n\n`run_WaterGAP3_ReservoiDemand()` computes water demand at each reservoir\ncell for each continent and time period, writing the result to\n`path_WateruseInput`.\n\n\n::: {.cell}\n\n```{.r .cell-code}\npurrr::map(str_Continent, \\(idx_Conti) {\n  run_WaterGAP3_ReservoiDemand(\n    idx_Conti, mark_Time,\n    path_WateruseInput = paste0(path_Root, \"WateruseInput/\"),\n    path_HydroParam    = paste0(path_Root, \"HydroParam/\")\n  )\n})\n```\n:::\n\n",
+    "supporting": [],
+    "filters": [
+      "rmarkdown/pagebreak.lua"
+    ],
+    "includes": {},
+    "engineDependencies": {},
+    "preserve": {},
+    "postProcess": true
+  }
+}
