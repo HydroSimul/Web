@@ -9,12 +9,7 @@ sidebar:
 number-sections: true
 ---
 
-```r
-knitr::opts_chunk$set(
-  collapse = TRUE,
-  comment = "#>"
-)
-```
+
 
 # Overview
 

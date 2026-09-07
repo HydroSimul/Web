@@ -232,6 +232,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#overview" id="toc-overview" class="nav-link active" data-scroll-target="#overview"><span class="header-section-number">1</span> Overview</a></li>
   <li><a href="#write-a-matrix-to-.fmat" id="toc-write-a-matrix-to-.fmat" class="nav-link" data-scroll-target="#write-a-matrix-to-.fmat"><span class="header-section-number">2</span> Write a matrix to <code>.fmat</code></a></li>
   <li><a href="#load-parameter-vectors-.fvec-for-all-continents" id="toc-load-parameter-vectors-.fvec-for-all-continents" class="nav-link" data-scroll-target="#load-parameter-vectors-.fvec-for-all-continents"><span class="header-section-number">3</span> Load parameter vectors (<code>.fvec</code>) for all continents</a></li>
+  <li><a href="#raster-conversion" id="toc-raster-conversion" class="nav-link" data-scroll-target="#raster-conversion"><span class="header-section-number">4</span> Raster conversion</a>
+  <ul class="collapse">
+  <li><a href="#single-continent" id="toc-single-continent" class="nav-link" data-scroll-target="#single-continent"><span class="header-section-number">4.1</span> Single continent</a></li>
+  <li><a href="#global-all-continents-combined" id="toc-global-all-continents-combined" class="nav-link" data-scroll-target="#global-all-continents-combined"><span class="header-section-number">4.2</span> Global (all continents combined)</a></li>
+  </ul></li>
   </ul>
 </nav>
     </div>
@@ -257,37 +262,46 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>knitr<span class="sc">::</span>opts_chunk<span class="sc">$</span><span class="fu">set</span>(</span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">collapse =</span> <span class="cn">TRUE</span>,</span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">comment =</span> <span class="st">"#&gt;"</span></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <section id="overview" class="level1" data-number="1">
 <h1 data-number="1"><span class="header-section-number">1</span> Overview</h1>
 <p>WaterGAP3 uses the <code>armadillo</code> binary format for all data files. The <code>WG3Tools</code> package provides helper functions for reading and writing these files: <code>.fmat</code> for matrices and <code>.fvec</code> for vectors.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(WaterGAP3Cpp)</span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(WG3Tools)</span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>path_Root <span class="ot">&lt;-</span> <span class="st">"/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/"</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>str_Continent <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"eu"</span>, <span class="st">"af"</span>, <span class="st">"as"</span>, <span class="st">"au"</span>, <span class="st">"na"</span>, <span class="st">"sa"</span>)</span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="fu">names</span>(str_Continent) <span class="ot">&lt;-</span> str_Continent</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(WaterGAP3Cpp)</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(WG3Tools)</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>path_Root <span class="ot">&lt;-</span> <span class="st">"/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/"</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>str_Continent <span class="ot">&lt;-</span> <span class="fu">c</span>(<span class="st">"eu"</span>, <span class="st">"af"</span>, <span class="st">"as"</span>, <span class="st">"au"</span>, <span class="st">"na"</span>, <span class="st">"sa"</span>)</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="fu">names</span>(str_Continent) <span class="ot">&lt;-</span> str_Continent</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="write-a-matrix-to-.fmat" class="level1" data-number="2">
 <h1 data-number="2"><span class="header-section-number">2</span> Write a matrix to <code>.fmat</code></h1>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>mat_Arma_TEST <span class="ot">&lt;-</span> <span class="fu">matrix</span>(<span class="fu">runif</span>(n_Cell_Conti[<span class="st">"eu"</span>] <span class="sc">*</span> <span class="dv">10</span>), n_Cell_Conti[<span class="st">"eu"</span>], <span class="dv">10</span>)</span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="fu">save_fmat</span>(mat_Arma_TEST, <span class="fu">paste0</span>(path_Root, <span class="st">"mat_Arma_TEST.fmat"</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>mat_Arma_TEST <span class="ot">&lt;-</span> <span class="fu">matrix</span>(<span class="fu">runif</span>(n_Cell_Conti[<span class="st">"eu"</span>] <span class="sc">*</span> <span class="dv">10</span>), n_Cell_Conti[<span class="st">"eu"</span>], <span class="dv">10</span>)</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">save_fmat</span>(mat_Arma_TEST, <span class="fu">paste0</span>(path_Root, <span class="st">"mat_Arma_TEST.fmat"</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 <section id="load-parameter-vectors-.fvec-for-all-continents" class="level1" data-number="3">
 <h1 data-number="3"><span class="header-section-number">3</span> Load parameter vectors (<code>.fvec</code>) for all continents</h1>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>lst_param_INFILT_hbv_beta <span class="ot">&lt;-</span> purrr<span class="sc">::</span><span class="fu">map</span>(str_Continent, \(idx_Conti) {</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">load_fvec</span>(<span class="fu">paste0</span>(</span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    path_Root, <span class="st">"HydroParam/"</span>,</span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"param_INFILT_hbv_beta_"</span>, idx_Conti, <span class="st">".fvec"</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  ))</span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>The resulting list, <code>lst_param_INFILT_hbv_beta</code>, is used in <a href="../watergap3/WG3_GetStart.html">Getting Started with WaterGAP3</a> to demonstrate raster conversion.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>lst_param_INFILT_hbv_beta <span class="ot">&lt;-</span> purrr<span class="sc">::</span><span class="fu">map</span>(str_Continent, \(idx_Conti) {</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">load_fvec</span>(<span class="fu">paste0</span>(</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    path_Root, <span class="st">"HydroParam/"</span>,</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"param_INFILT_hbv_beta_"</span>, idx_Conti, <span class="st">".fvec"</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  ))</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="raster-conversion" class="level1" data-number="4">
+<h1 data-number="4"><span class="header-section-number">4</span> Raster conversion</h1>
+<p>Convert WaterGAP3 vector data to raster format for visualisation or further analysis. The examples below use a parameter vector loaded via the helper functions described in <a href="../watergap3/WG3_File_IO.html">File I/O</a>.</p>
+<section id="single-continent" class="level2" data-number="4.1">
+<h2 data-number="4.1" class="anchored" data-anchor-id="single-continent"><span class="header-section-number">4.1</span> Single continent</h2>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>rst_HBV_beta_eu <span class="ot">&lt;-</span> <span class="fu">wg3_2_raster</span>(lst_param_INFILT_hbv_beta<span class="sc">$</span>eu, <span class="st">"eu"</span>)</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(rst_HBV_beta_eu)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="global-all-continents-combined" class="level2" data-number="4.2">
+<h2 data-number="4.2" class="anchored" data-anchor-id="global-all-continents-combined"><span class="header-section-number">4.2</span> Global (all continents combined)</h2>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>rst_HBV_beta <span class="ot">&lt;-</span> <span class="fu">wg3_2_raster_global</span>(lst_param_INFILT_hbv_beta)</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(rst_HBV_beta)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
 
+</section>
 </section>
 
 </main> <!-- /main -->

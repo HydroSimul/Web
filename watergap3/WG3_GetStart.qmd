@@ -193,23 +193,3 @@ run_wg3_multiyears(
 )
 ```
 
-# Raster conversion
-
-Convert WaterGAP3 vector data to raster format for visualisation or further
-analysis. The examples below use a parameter vector loaded via the helper
-functions described in [File I/O](WG3_File_IO.qmd).
-
-## Single continent
-
-```r
-rst_HBV_beta_eu <- wg3_2_raster(lst_param_INFILT_hbv_beta$eu, "eu")
-plot(rst_HBV_beta_eu)
-```
-
-## Global (all continents combined)
-
-```r
-rst_HBV_beta <- wg3_2_raster_global(lst_param_INFILT_hbv_beta)
-plot(rst_HBV_beta)
-```
-

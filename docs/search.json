@@ -81,7 +81,7 @@
     "href": "watergap3/WG3_PreMeteo.html",
     "title": "Meteorological Pre-Processing",
     "section": "",
-    "text": "knitr::opts_chunk$set(\n  collapse = TRUE,\n  comment = \"#&gt;\"\n)\n\n1 Overview\nBefore running WaterGAP3, some meteorological inputs may need to be derived from the raw meteorological dataset. This page covers two such pre-processing steps: net longwave radiation and Leaf Area Index (LAI).\nlibrary(HydroGalleryCpp)\nlibrary(WaterGAP3Cpp)\nlibrary(WG3Tools)\n\npath_Root &lt;- \"/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/\"\n\nmark_Time &lt;- \"1979\"\n\n\n2 Net longwave radiation\nOnly required if net longwave radiation is not already included in the meteorological dataset.\npurrr::map(str_Continent, \\(idx_Conti) {\n  prepare_nettoLongRadiat(\n    idx_Conti, mark_Time,\n    path_MeteoInput = paste0(path_Root, \"MeteoInput/\"),\n    path_HydroParam = paste0(path_Root, \"HydroParam/\")\n  )\n})\n\n\n3 Leaf Area Index (LAI)\nSimulate LAI for each continent and year before running the main model.\npurrr::map(str_Continent, \\(idx_Conti) {\n  run_WaterGAP3_LAI(\n    idx_Conti, mark_Time,\n    path_MeteoInput = paste0(path_Root, \"MeteoInput/\"),\n    path_HydroParam = paste0(path_Root, \"HydroParam/\")\n  )\n})",
+    "text": "1 Overview\nBefore running WaterGAP3, some meteorological inputs may need to be derived from the raw meteorological dataset. This page covers two such pre-processing steps: net longwave radiation and Leaf Area Index (LAI).\nlibrary(HydroGalleryCpp)\nlibrary(WaterGAP3Cpp)\nlibrary(WG3Tools)\n\npath_Root &lt;- \"/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/\"\n\nmark_Time &lt;- \"1979\"\n\n\n2 Net longwave radiation\nOnly required if net longwave radiation is not already included in the meteorological dataset.\npurrr::map(str_Continent, \\(idx_Conti) {\n  prepare_nettoLongRadiat(\n    idx_Conti, mark_Time,\n    path_MeteoInput = paste0(path_Root, \"MeteoInput/\"),\n    path_HydroParam = paste0(path_Root, \"HydroParam/\")\n  )\n})\n\n\n3 Leaf Area Index (LAI)\nSimulate LAI for each continent and year before running the main model.\npurrr::map(str_Continent, \\(idx_Conti) {\n  run_WaterGAP3_LAI(\n    idx_Conti, mark_Time,\n    path_MeteoInput = paste0(path_Root, \"MeteoInput/\"),\n    path_HydroParam = paste0(path_Root, \"HydroParam/\")\n  )\n})",
     "crumbs": [
       "WaterGAP3",
       "Meteorological Pre-Processing"
@@ -2832,7 +2832,7 @@
     "href": "watergap3/WG3_File_IO.html",
     "title": "File I/O",
     "section": "",
-    "text": "knitr::opts_chunk$set(\n  collapse = TRUE,\n  comment = \"#&gt;\"\n)\n\n1 Overview\nWaterGAP3 uses the armadillo binary format for all data files. The WG3Tools package provides helper functions for reading and writing these files: .fmat for matrices and .fvec for vectors.\nlibrary(WaterGAP3Cpp)\nlibrary(WG3Tools)\n\npath_Root &lt;- \"/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/\"\n\nstr_Continent &lt;- c(\"eu\", \"af\", \"as\", \"au\", \"na\", \"sa\")\nnames(str_Continent) &lt;- str_Continent\n\n\n2 Write a matrix to .fmat\nmat_Arma_TEST &lt;- matrix(runif(n_Cell_Conti[\"eu\"] * 10), n_Cell_Conti[\"eu\"], 10)\nsave_fmat(mat_Arma_TEST, paste0(path_Root, \"mat_Arma_TEST.fmat\"))\n\n\n3 Load parameter vectors (.fvec) for all continents\nlst_param_INFILT_hbv_beta &lt;- purrr::map(str_Continent, \\(idx_Conti) {\n  load_fvec(paste0(\n    path_Root, \"HydroParam/\",\n    \"param_INFILT_hbv_beta_\", idx_Conti, \".fvec\"\n  ))\n})\nThe resulting list, lst_param_INFILT_hbv_beta, is used in Getting Started with WaterGAP3 to demonstrate raster conversion.",
+    "text": "WaterGAP3 uses the armadillo binary format for all data files. The WG3Tools package provides helper functions for reading and writing these files: .fmat for matrices and .fvec for vectors.\nlibrary(WaterGAP3Cpp)\nlibrary(WG3Tools)\n\npath_Root &lt;- \"/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/\"\n\nstr_Continent &lt;- c(\"eu\", \"af\", \"as\", \"au\", \"na\", \"sa\")\nnames(str_Continent) &lt;- str_Continent",
     "crumbs": [
       "WaterGAP3",
       "File I/O"
@@ -2964,10 +2964,32 @@
     "href": "watergap3/WG3_PreWateruse.html",
     "title": "WaterUse Pre-Processing",
     "section": "",
-    "text": "knitr::opts_chunk$set(\n  collapse = TRUE,\n  comment = \"#&gt;\"\n)\n\n1 Overview\nThis page derives the water-use variables required as calibration model input from the raw water-use data: net water withdrawals for surface and groundwater, and reservoir water demand.\nThe resulting files are written to path_WateruseInput, which is then passed to the water-use runs described in Getting Started with WaterGAP3.\nlibrary(WaterGAP3Cpp)\nlibrary(WG3Tools)\n\npath_Root &lt;- \"/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/\"\n\nstr_Continent &lt;- c(\"eu\", \"af\", \"as\", \"au\", \"na\", \"sa\")\nnames(str_Continent) &lt;- str_Continent\n\nmark_Time &lt;- \"1979\"\n\n\n2 Net Withdrawals from Surface and Groundwater\nrun_WaterGAP3_Netuse() computes the net water use taken from surface water and groundwater for each continent and time period, writing the result to path_WateruseInput.\npurrr::map(str_Continent, \\(idx_Conti) {\n  run_WaterGAP3_Netuse(\n    idx_Conti, mark_Time,\n    path_WateruseInput = paste0(path_Root, \"WateruseInput/\"),\n    path_HydroParam    = paste0(path_Root, \"HydroParam/\")\n  )\n})\n\n\n3 Reservoir Water Demand\nrun_WaterGAP3_ReservoiDemand() computes water demand at each reservoir cell for each continent and time period, writing the result to path_WateruseInput.\npurrr::map(str_Continent, \\(idx_Conti) {\n  run_WaterGAP3_ReservoiDemand(\n    idx_Conti, mark_Time,\n    path_WateruseInput = paste0(path_Root, \"WateruseInput/\"),\n    path_HydroParam    = paste0(path_Root, \"HydroParam/\")\n  )\n})",
+    "text": "1 Overview\nThis page derives the water-use variables required as calibration model input from the raw water-use data: net water withdrawals for surface and groundwater, and reservoir water demand.\nThe resulting files are written to path_WateruseInput, which is then passed to the water-use runs described in Getting Started with WaterGAP3.\nlibrary(WaterGAP3Cpp)\nlibrary(WG3Tools)\n\npath_Root &lt;- \"/projects/WaterGAP/WaterGAP3M/ProjectRun/Demo/Data/\"\n\nstr_Continent &lt;- c(\"eu\", \"af\", \"as\", \"au\", \"na\", \"sa\")\nnames(str_Continent) &lt;- str_Continent\n\nmark_Time &lt;- \"1979\"\n\n\n2 Net Withdrawals from Surface and Groundwater\nrun_WaterGAP3_Netuse() computes the net water use taken from surface water and groundwater for each continent and time period, writing the result to path_WateruseInput.\npurrr::map(str_Continent, \\(idx_Conti) {\n  run_WaterGAP3_Netuse(\n    idx_Conti, mark_Time,\n    path_WateruseInput = paste0(path_Root, \"WateruseInput/\"),\n    path_HydroParam    = paste0(path_Root, \"HydroParam/\")\n  )\n})\n\n\n3 Reservoir Water Demand\nrun_WaterGAP3_ReservoiDemand() computes water demand at each reservoir cell for each continent and time period, writing the result to path_WateruseInput.\npurrr::map(str_Continent, \\(idx_Conti) {\n  run_WaterGAP3_ReservoiDemand(\n    idx_Conti, mark_Time,\n    path_WateruseInput = paste0(path_Root, \"WateruseInput/\"),\n    path_HydroParam    = paste0(path_Root, \"HydroParam/\")\n  )\n})",
     "crumbs": [
       "WaterGAP3",
       "WaterUse Pre-Processing"
+    ]
+  },
+  {
+    "objectID": "watergap3/WG3_File_IO.html#single-continent",
+    "href": "watergap3/WG3_File_IO.html#single-continent",
+    "title": "File I/O",
+    "section": "4.1 Single continent",
+    "text": "4.1 Single continent\nrst_HBV_beta_eu &lt;- wg3_2_raster(lst_param_INFILT_hbv_beta$eu, \"eu\")\nplot(rst_HBV_beta_eu)",
+    "crumbs": [
+      "WaterGAP3",
+      "File I/O"
+    ]
+  },
+  {
+    "objectID": "watergap3/WG3_File_IO.html#global-all-continents-combined",
+    "href": "watergap3/WG3_File_IO.html#global-all-continents-combined",
+    "title": "File I/O",
+    "section": "4.2 Global (all continents combined)",
+    "text": "4.2 Global (all continents combined)\nrst_HBV_beta &lt;- wg3_2_raster_global(lst_param_INFILT_hbv_beta)\nplot(rst_HBV_beta)",
+    "crumbs": [
+      "WaterGAP3",
+      "File I/O"
     ]
   }
 ]

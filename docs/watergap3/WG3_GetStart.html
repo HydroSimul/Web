@@ -248,11 +248,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#spin-up-initial-year-no-prior-state" id="toc-spin-up-initial-year-no-prior-state" class="nav-link" data-scroll-target="#spin-up-initial-year-no-prior-state"><span class="header-section-number">6.1</span> Spin-up (initial year, no prior state)</a></li>
   <li><a href="#continued-run" id="toc-continued-run" class="nav-link" data-scroll-target="#continued-run"><span class="header-section-number">6.2</span> Continued run</a></li>
   </ul></li>
-  <li><a href="#raster-conversion" id="toc-raster-conversion" class="nav-link" data-scroll-target="#raster-conversion"><span class="header-section-number">7</span> Raster conversion</a>
-  <ul class="collapse">
-  <li><a href="#single-continent" id="toc-single-continent" class="nav-link" data-scroll-target="#single-continent"><span class="header-section-number">7.1</span> Single continent</a></li>
-  <li><a href="#global-all-continents-combined" id="toc-global-all-continents-combined" class="nav-link" data-scroll-target="#global-all-continents-combined"><span class="header-section-number">7.2</span> Global (all continents combined)</a></li>
-  </ul></li>
   </ul>
 </nav>
     </div>
@@ -412,20 +407,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">path_HydroParam   =</span> <span class="fu">paste0</span>(path_Root, <span class="st">"HydroParam/"</span>),</span>
 <span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">path_InitialState =</span> <span class="fu">paste0</span>(path_Root, <span class="st">"InitialState/"</span>)</span>
 <span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</section>
-</section>
-<section id="raster-conversion" class="level1" data-number="7">
-<h1 data-number="7"><span class="header-section-number">7</span> Raster conversion</h1>
-<p>Convert WaterGAP3 vector data to raster format for visualisation or further analysis. The examples below use a parameter vector loaded via the helper functions described in <a href="../watergap3/WG3_File_IO.html">File I/O</a>.</p>
-<section id="single-continent" class="level2" data-number="7.1">
-<h2 data-number="7.1" class="anchored" data-anchor-id="single-continent"><span class="header-section-number">7.1</span> Single continent</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>rst_HBV_beta_eu <span class="ot">&lt;-</span> <span class="fu">wg3_2_raster</span>(lst_param_INFILT_hbv_beta<span class="sc">$</span>eu, <span class="st">"eu"</span>)</span>
-<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(rst_HBV_beta_eu)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</section>
-<section id="global-all-continents-combined" class="level2" data-number="7.2">
-<h2 data-number="7.2" class="anchored" data-anchor-id="global-all-continents-combined"><span class="header-section-number">7.2</span> Global (all continents combined)</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>rst_HBV_beta <span class="ot">&lt;-</span> <span class="fu">wg3_2_raster_global</span>(lst_param_INFILT_hbv_beta)</span>
-<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(rst_HBV_beta)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
 
 </section>
