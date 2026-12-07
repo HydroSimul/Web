@@ -3,3 +3,7 @@
 .positai
 
 **/*.quarto_ipynb
+
+.RData
+.Rhistory
+Thumbs.db

@@ -1,5 +1,5 @@
 ---
-title: Clustering
+title: "Unsupervised Learning"
 execute:
   warning: false
   error: false
@@ -8,884 +8,556 @@ sidebar:
 number-sections: true
 ---
 
-
-# Library and Data
-
-```{r}
-library(tidymodels)
-library(tidyverse)
-theme_set(theme_bw())
-library(tidyclust)
-library(embed)
-# library(cluster)
-library(dbscan)
-library(ggdendro)
-library(patchwork)
-library(ggforce)
-library(reshape2)
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 10, fig.height = 5)
 ```
 
-```{r}
-color_RUB_blue <- "#17365c"
-color_RUB_green <- "#8dae10"
-color_TUD_pink <- "#EC008D"
-color_DRESDEN <- c("#03305D", "#28618C", "#539DC5", "#84D1EE", "#009BA4", "#13A983", "#93C356", "#BCCF02")
+# Aufgabenstellung
 
+Für ein Flusseinzugsgebiet liegen stündliche Messungen für Januar 2024 vor: Konzentrationen der Substanzen A bis G (µg/L) und der Abfluss (m³/s) an vier Messstellen.
+
+**Einzugsgebiet.** Es gibt vier Quellen: Kläranlage (WWTP), Flughafen, Industrie A und Industrie B. Die Abläufe von Kläranlage und Flughafen treffen sich an der Messstelle *WWTP-Airport*. Dieses Wasser fließt zur Messstelle *WWTP-Airport-IndustryA*, an der zusätzlich Industrie A einleitet. Danach kommt Industrie B hinzu (Messstelle *WWTP-Airport-IndustryA-B*), anschließend fließt das Wasser zur Messstelle *Downstream*.
+
+**Vorwissen.**
+
+* Substanz B stammt aus der Kläranlage und wird von Flughafenflächen abgespült.
+* Substanz E wird von einem Industriebetrieb eingeleitet.
+* Alle Substanzen können zusätzlich eine Hintergrundbelastung haben.
+
+**Leitfrage.** Welche Substanzen treten gemeinsam auf, und welchen Quellen lassen sie sich zuordnen?
+
+**Arbeitsschritte.**
+
+1. Datensatz explorativ untersuchen (Zeitreihen, Pairplot)
+2. PCA: Eignung prüfen, Anzahl Komponenten wählen, Biplots deuten
+3. Substanzen hierarchisch clustern (Korrelationsdistanz)
+4. Proben mit UMAP und t-SNE darstellen, mit k-Means und HDBSCAN clustern
+5. NMF: Quellprofile bestimmen
+6. Ergebnisse vergleichen und Quellen zuordnen
+
+# Vorbereitung
+
+```{r packages}
+# Fehlende Pakete einmalig installieren:
+# install.packages(c("tidyverse", "GGally", "ggrepel", "psych", "pheatmap",
+#                    "uwot", "Rtsne", "cluster", "dbscan", "mclust", "patchwork"))
+
+library(tidyverse)   # readr, dplyr, tidyr, ggplot2
+library(GGally)      # Pairplot
+library(ggrepel)     # überlappungsfreie Beschriftungen im Biplot
+library(psych)       # Bartlett-Test, KMO, Faktorenanalyse (überdeckt ggplot2::alpha)
+library(pheatmap)    # geclusterte Heatmap
+library(uwot)        # UMAP
+library(Rtsne)       # t-SNE
+library(cluster)     # Silhouette
+library(dbscan)      # HDBSCAN
+library(mclust)      # Adjusted Rand Index
+library(patchwork)   # ggplots kombinieren
+
+# ggplot2 >= 4.0 braucht patchwork >= 1.3.1, sonst schlägt das Zeichnen kombinierter Plots fehl
+if (packageVersion("ggplot2") >= "4.0.0" && packageVersion("patchwork") < "1.3.1") {
+  stop("Die patchwork-Version ist zu alt für ggplot2 4.x. ",
+       "Bitte install.packages(\"patchwork\") ausführen, R neu starten und erneut knitten.")
+}
 ```
 
+```{r load-data}
+df <- read_csv("https://raw.githubusercontent.com/HydroSimul/Web/refs/heads/main/data_share/df_clustring_015.csv") |>
+  mutate(timestamp = as.POSIXct(timestamp, tz = "UTC"),
+         day = as.Date(timestamp))
 
-```{r}
-df_Substance <- read.csv("../data_share/df_2010_bafg.csv", row.names = 1)
+cols <- c("subst_A", "subst_B", "subst_C", "subst_D", "subst_E", "subst_F", "subst_G")
+sites_order <- unique(df$site)
+site_labels <- df$site
+
+head(df, 5)
+cat(sprintf("Messstellen (%d): %s\n", n_distinct(df$site), paste(sites_order, collapse = ", ")))
+cat(sprintf("Zeitraum: %s bis %s\n", min(df$day), max(df$day)))
+cat(sprintf("Anzahl Beobachtungen: %d\n", nrow(df)))
 ```
 
-# EDA
+# Schritt 1: Explorative Datenanalyse
 
-We have loaded the data into a DataFrame. First, let's have a look at the structure of the data.
+Bevor Verfahren angewendet werden, verschaffen wir uns einen Überblick: Wie verlaufen Konzentrationen und Abfluss über die Zeit, und wie unterscheiden sich die Messstellen?
 
-As we can see, there might be datapoints/rows with some NaN values left. Since we only want to retain data with a valid date, we can drop all rows with date == NaN. Then, we inspect column the names and some of their contents.
+**Leitfragen**
 
+* Welche Messstelle hebt sich von den anderen ab, und bei welchen Substanzen?
+* Ab welcher Messstelle steigen einzelne Substanzen an?
+* Welche Substanzen unterscheiden sich kaum zwischen den Messstellen?
+* Welche Rolle spielt der Abfluss?
 
-```{r}
-# Drop rows where "date" is NA
-df_Substance <- df_Substance[!is.na(df_Substance$date), ]
+## Zeitreihen
 
-# Print all column names
-print(paste("All columns:", paste(names(df_Substance), collapse = ", ")))
+```{r time-series}
+location <- "Downstream"
 
-# Sampling locations (title case)
-unique(df_Substance$sampling_location)
+df |>
+  filter(site == location) |>
+  pivot_longer(all_of(cols), names_to = "substance", values_to = "conc") |>
+  mutate(substance = paste("Substanz", str_remove(substance, "subst_"))) |>
+  ggplot(aes(timestamp, conc, colour = substance)) +
+  geom_point(size = 1) +
+  labs(title = location, x = "Tag", y = "Konzentration (µg/L)", colour = NULL) +
+  theme_bw()
 
-# Rivers (title case)
-unique(df_Substance$river)
+df |>
+  ggplot(aes(timestamp, discharge_m3s, colour = site)) +
+  geom_line(linewidth = 0.8) +
+  labs(x = "Tag", y = "Abfluss (m³/s)", colour = "Messstelle") +
+  theme_bw()
 ```
 
-There are sampling locations as well as river names. The dataset's main river is the Rhine, but there are also tributaries to the Rhine included. Some locations might also have multiple rivers:
+## Tagesmediane je Messstelle
 
-```{r}
-# Rivers at the sampling location Koblenz
-unique(df_Substance$river[df_Substance$sampling_location == "KOBLENZ"])
+```{r daily-median, fig.height = 12}
+palette_subst <- c("#0072B2", "#E69F00", "#009E73", "#D55E00",
+                   "#CC79A7", "#56B4E9", "#F0E442")
 
-
+df |>
+  group_by(site, day) |>
+  summarise(across(all_of(cols), median), .groups = "drop") |>
+  pivot_longer(all_of(cols), names_to = "substance", values_to = "conc") |>
+  mutate(substance = factor(paste("Substanz", str_remove(substance, "subst_")),
+                            levels = paste("Substanz", LETTERS[1:7])),
+         site = factor(site, levels = sites_order)) |>
+  ggplot(aes(factor(day), conc, fill = substance)) +
+  geom_col(width = 0.9) +
+  facet_wrap(~ site, ncol = 1) +
+  scale_fill_manual(values = palette_subst) +
+  labs(x = "Tag", y = "Tagesmedian der Konzentration (µg/L)", fill = NULL) +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5))
 ```
 
-There are also two sampling locations that seem to be similar: Lauterbourg-Karlsruhe and Karlsruhe. We will check, if these are duplicates at a later point. For now we can make a mental note.
+## Pairplot
 
-The three main data columns are 'discharge', 'conc', and 'ph'. 'discharge' and 'ph' should be self explanatory. 'conc' holds the concentration of the substance in the column 'substance'. Each of these has the corresponding data columns: unit_, less_than_ and sampling_type_ (which are less important for the pH value, but still included). unit_ and less_than_ denote the unit and give a hint to whether the measured value was below the level of detectability, respectively. less_than_ might be True or False; if it is False, the measured value could be quantified.
+Der Pairplot zeigt alle paarweisen Streudiagramme der Substanzen, eingefärbt nach Messstelle.
 
-Let's have a look at the units and substances.
-
-```{r}
-# Discharge units
-unique(df_Substance$unit_discharge)
-
-# Concentration units
-unique(df_Substance$unit_conc)
-
-# Substances
-unique(df_Substance$substance)
-```
-
-For the discharge the unit is m³/s, but there are some rows, where there is no discharge recorded, so there is also NaN for these rows.
-For the concentration the unit is µg/L, but similar to discharge, there are some rows with NaN.
-In the dataset, there seems to be a total of 17 substances and NaN for the same reason as above. However there is 'As' and 'AS', which both stand for arsenic. We need to fix this. 
-
-```{r}
-df_Substance$substance[df_Substance$substance == "AS"] <- "As"
-
-unique(df_Substance$substance)
-```
-
-Looks much better now: we have a total of 16 substances and NaN.
-
-```{r} 
-df_substances <- df_Substance[!is.na(df_Substance$conc), ]
-
-ggplot(df_substances, aes(x = conc)) +
-  geom_histogram(bins = 50, color = color_RUB_blue, fill = color_RUB_green) +
-  labs(
-    x = "Concentration (µg/L)",
-    y = "Count",
-    title = "Histogram of substance concentrations"
-  )
-```
-
-In the dataset there is a large quantity of concentrations below 0.1 µg/L. We still have the concentrations below detectability included. We do not know, what the exact values for the concentrations are in these cases, so we discard the respective rows.
-
-```{r}
-df_substances_quant <- df_substances[df_substances$less_than_conc == "False", ]
-ggplot(df_substances_quant, aes(x = conc)) +
-  geom_histogram(bins = 50, color = color_RUB_blue, fill = color_RUB_green) +
-  labs(
-    x = "Concentration (µg/L)",
-    y = "Count",
-    title = "Histogram of substance concentrations"
-  )
-```
-
-Now we fewer measurements and especially the concentrations below 0.1 µg/L have become fewer. There are still some possible outliers. Optional: We can use IQR to exclude these. Since every substance has its own concentration range, we have to calculate IQR for every substance independently.
-
-```{r}
-all_substances <- unique(df_substances_quant$substance)
-df_iqr <- do.call(rbind, lapply(all_substances, function(substance) {
-  df_sub <- df_substances_quant[df_substances_quant$substance == substance, ]
-  q1 <- quantile(df_sub$conc, 0.25, na.rm = TRUE)
-  q3 <- quantile(df_sub$conc, 0.75, na.rm = TRUE)
-  iqr_substance <- q3 - q1
-  lower <- q1 - 1.5 * iqr_substance
-  upper <- q3 + 1.5 * iqr_substance
-  df_sub[df_sub$conc >= lower & df_sub$conc <= upper, ]
-}))
-
-
-ggplot(df_iqr, aes(x = conc)) +
-  geom_histogram(bins = 50, color = color_RUB_blue, fill = color_RUB_green) +
-  labs(
-    x = "Concentration (µg/L)",
-    y = "Count",
-    title = "Histogram of substance concentrations"
-  )
-
-```
-
-
-One clustering application one might come to try out is to identify substance groups from concentrations, pH values, and discharge. Let's first plot these values.
-
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 5.8
-# Create a color palette
-colors <- scales::hue_pal()(length(all_substances))
-names(colors) <- all_substances
-
-# Scatter plot: Discharge vs Concentration
-gp_Concen1 <- ggplot(df_iqr, aes(x = discharge, y = conc, color = substance)) +
-  geom_point(alpha = 0.7) +
-  scale_color_manual(values = colors) +
-  labs(x = "Discharge (m³/s)", y = "Concentration (µg/L)") +
+```{r pairplot, fig.width = 14, fig.height = 12}
+ggpairs(df, columns = cols, aes(colour = site, alpha = 0.5),
+        upper = list(continuous = wrap("points", size = 0.4)),
+        lower = list(continuous = wrap("points", size = 0.4)),
+        diag  = list(continuous = wrap("densityDiag", alpha = 0.4)),
+        legend = 1) +
+  theme_bw() +
   theme(legend.position = "right")
-
-# Scatter plot: pH vs Concentration
-gp_Concen2 <- ggplot(df_iqr, aes(x = ph, y = conc, color = substance)) +
-  geom_point(alpha = 0.7) +
-  scale_color_manual(values = colors) +
-  labs(x = "pH (-)", y = NULL) +
-  theme(legend.position = "none")
-
-# Combine plots
-gp_Concen1 + gp_Concen2 + plot_layout(guides = "collect")
-
 ```
 
-Since we already know the different substance groups, we can see, that they all share a similar space of concentration over discharge or pH. Here, trying to find the distinct substances from our numerical data would be a classification problem anyways, but the diagrams also show, that clustering would not be suitable since we see a lot of overlap.
+# Schritt 2: Hauptkomponentenanalyse (PCA)
 
-There are still some unreasonable low pH values left that have to be removed. We still need to have a look at the possible duplicate data in Karlsruhe. 
+Die Substanzen werden standardisiert (Mittelwert 0, Standardabweichung 1), damit alle das gleiche Gewicht haben. Anschließend prüfen wir, ob eine PCA sinnvoll ist, wählen die Anzahl der Komponenten und deuten die Biplots.
 
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 5.8
-# Filter data
-df_filtered <- df_iqr[df_iqr$ph > 2, ]
-df_k <- df_filtered[df_filtered$sampling_location == "KARLSRUHE", ]
-df_k_l <- df_filtered[df_filtered$sampling_location == "LAUTERBOURG-KARLSRUHE", ]
+**Leitfragen**
 
-# Create as many colors as needed
-colors <- scales::hue_pal()(length(all_substances))
-names(colors) <- all_substances
+* Sind die Daten für eine PCA geeignet?
+* Wie viele Komponenten sollten gewählt werden?
+* Welche Substanzen zeigen im Biplot in dieselbe Richtung, und welche Messstellen trennen die Komponenten?
 
-# Plot: Karlsruhe
-gp_Karl <- ggplot(df_k, aes(x = discharge, y = conc, color = substance)) +
-  geom_point(alpha = 0.7) +
-  scale_color_manual(values = colors) +
-  labs(title = "Karlsruhe", x = "Discharge (m³/s)", y = "Concentration (µg/L)") +
-  theme(legend.position = "right") +
-  ylim(-5000, 80000)
+```{r pca}
+X_prep   <- scale(df[, cols])                  # Standardisierung
+pca_full <- prcomp(X_prep, center = FALSE, scale. = FALSE)
 
-# Plot: Lauterbourg-Karlsruhe
-gp_Laut <- ggplot(df_k_l, aes(x = discharge, y = conc, color = substance)) +
-  geom_point(alpha = 0.7) +
-  scale_color_manual(values = colors) +
-  labs(title = "Lauterbourg-Karlsruhe", x = "Discharge (m³/s)") +
-  theme(legend.position = "none",
-        axis.text.y = element_blank(),
-        axis.title.y = element_blank()) +
-  ylim(-5000, 80000)
-
-# Combine plots
-gp_Karl + gp_Laut + plot_layout(guides = "collect")
-
-# Print unique rivers
-unique(df_k$river)
-unique(df_k_l$river)
-
-
+eigvals <- pca_full$sdev^2
+evr     <- eigvals / sum(eigvals)
+n <- nrow(X_prep); p <- ncol(X_prep)
 ```
 
-From a visual perspective, the Karlsruhe subset seems to be included in the Lauterbourg-Karlsruhe data. For the intents of this exercise, visual inspection is enough here, and we discard the Karlsruhe subset.
+## Eignung der Daten
 
+* **Bartlett-Test auf Sphärizität:** H0 = die Substanzen sind unkorreliert. Nur wenn H0 abgelehnt wird, ist eine PCA sinnvoll.
+* **Kaiser-Meyer-Olkin (KMO):** Werte über 0,6 sprechen für eine Eignung der Daten.
 
-## Final data
+```{r pca-suitability}
+bart <- cortest.bartlett(cor(X_prep), n = n)
+cat(sprintf("Bartlett-Test: chi2 = %.2f, df = %d, p = %.3g\n",
+            bart$chisq, bart$df, bart$p.value))
 
-```{r}
-df_final <- df_filtered[df_filtered$sampling_location != "KARLSRUHE", ]
-
+kmo_res <- KMO(X_prep)
+cat(sprintf("KMO gesamt: %.3f\n", kmo_res$MSA))
+print(round(kmo_res$MSAi, 3))
 ```
 
+## Anzahl der Komponenten
 
+Drei Kriterien im Vergleich: Kaiser-Kriterium (Eigenwert > 1), Parallelanalyse (Eigenwerte über denen von Zufallsdaten gleicher Größe) und Anteil erklärter Varianz (≥ 80 %).
 
-# Unsupervised Learning -- Source Allocation
-
-Substances in the aquatic environment might have different emission sources and pathways. Some substances will have similar behaviour. To find and know such similarities greatly helps in modelling studies and regulatory policies. Since the groupings of similar substances are unknown to us, unsupervised learning can be applied. Several clustering techniques can aid us in finding groups. 
-This works by comparing concentration profiles at different sampling locations. 
-
-In the following use PCA and UMAP to reduce the dimensionality of the data. Then cluster the scores of the respective substances using different clustering techniques. How many clusters should you choose? How does the clustering compare to your subjective visual inspection? How should the input data be scaled? How is the final clustering affected?
-
-At the end, create a consesus matrix and interpret the results.
-
-## Feature engineering
-
-First, the features have to be engineered. Each sampling location at each river is a feature for our substance observations. In this exercise we calculate the median of all concentration over the last ten year. NaN values are filled with 0.
-
-## Preprocessing
-
-How should the features be scaled? Try out different techniques. How are they affecting the result?
-
-
-```{r}
-df_PCA <- df_final
-df_PCA <- df_PCA[df_PCA$year >= 2015, ]
-
-# Create "site" combining sampling_location and river
-df_PCA$site <- paste(df_PCA$sampling_location, df_PCA$river, sep = "_")
-
-# Pivot to wide format with median concentrations
-df_PCA_Summary <- df_PCA |>
-  group_by(site, substance) |>
-  summarize(conc_median = median(conc, na.rm = TRUE), .groups = "drop") |>
-  pivot_wider(names_from = substance, values_from = conc_median, values_fill = 0) |> 
-  dplyr::select(-`NA`) |>
-  filter(site != "NA_NA")
-
-
-mat_PCA_Summary <- df_PCA_Summary[,-1]
-df_Clust_Substance <- t(mat_PCA_Summary) |> as.data.frame()
-colnames(df_Clust_Substance) <- df_PCA_Summary$site
-```
-
-
-```{r}
-rcp_Clust <- recipe(~ ., data = df_Clust_Substance) |>
-  step_YeoJohnson(all_predictors()) |> 
-  step_normalize(all_predictors())  # normalize all columns
-
-# Prep and bake
-df_Clust_Normal <- prep(rcp_Clust) |> bake(new_data = NULL)
-rownames(df_Clust_Normal) <- rownames(df_Clust_Substance)
-
-# Perform PCA
-pca_Clust <- prcomp(df_Clust_Normal, scale. = FALSE)  # already normalized
-
-# Eigenvalues
-eigen_Clust <- pca_Clust$sdev^2
-
-# Scree plot
-ggplot() +
-  geom_point(aes(x = 1:length(eigen_Clust), y = eigen_Clust)) +
-  geom_hline(yintercept = 1, linetype = "dashed", color = color_TUD_pink) +
-  labs(x = "PC", y = "Eigenvalue")
-
-```
-
-## Number of Principal Components
-
-Number of PCA components: if we use standardized data, we can use the Kaiser Criterion. Otherwise we can also choose the number of component as such that the PCA explains 95% of the variance.
-
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 8
-# Recipe for PCA on clustering data
-rcp_Clust_PCA <- recipe(~ ., data = df_Clust_Substance) |>
-  step_YeoJohnson(all_predictors()) |>  
-  step_normalize(all_predictors()) |>  # normalize all numeric columns
-  step_pca(all_predictors(), num_comp = 3)  # keep first 4 PCs
-
-# Prep and bake
-df_Clust_PCA <- prep(rcp_Clust_PCA) |> bake(new_data = NULL)
-df_Clust_Plot_PCA <- df_Clust_PCA
-df_Clust_Plot_PCA$substance <- rownames(df_Clust_Substance)
-ggplot(df_Clust_Plot_PCA, aes(x = .panel_x, y = .panel_y)) +
-  geom_point(aes(shape = substance), color = color_RUB_blue) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_PCA$substance))) +
-  geom_autodensity(alpha = 0.8, fill = color_RUB_green, color = color_RUB_blue) +
-  facet_matrix(vars(-substance), layer.diag = 2)
-
-```
-
-# Hierachical 
-
-```{r}
-# HIERARCHICAL CLUSTERING ------------
-
-mdl_Hclust <- hier_clust(
-  num_clusters = 4,
-  linkage_method = "complete"  # or "single", "average", "ward.D2"
-) |>
-  set_engine("stats")
-
-# Workflow
-wflow_Hclust <- workflow() |>
-  add_recipe(rcp_Clust_PCA) |>
-  add_model(mdl_Hclust)
-
-# Fit the model
-fit_Hclust <- fit(wflow_Hclust, data = df_Clust_Substance)
-
-# Extract cluster assignments
-clst_Hclust <- fit_Hclust |>
-  extract_cluster_assignment()
-
-
-```
-
-
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 8
-label_clst_Hclust <- clst_Hclust$.cluster
-names(label_clst_Hclust) <- rownames(df_Clust_Substance)
-mat_Dist <- dist(df_Clust_PCA)
-df_Hc <- hclust(mat_Dist, method = "complete")
-# Set labels (same order as df_Clust_Substance)
-df_Hc$labels <- rownames(df_Clust_Substance)
-# Convert to dendro format
-dend_Data <- as.dendrogram(df_Hc) |> dendro_data()
-df_clst_Match <- tibble(
-  label = dend_Data$labels$label,
-  cluster = label_clst_Hclust[dend_Data$labels$label]
-)
-
-# Join segment → label → cluster
-df_Segment_Hclst <- dend_Data$segments %>%
-  left_join(dend_Data$labels %>% select(label, x), by = "x") %>%
-  left_join(df_clst_Match, by = "label")
-
-# Fill NA cluster values upward in tree
-df_Segment_Hclst$cluster <- zoo::na.locf(df_Segment_Hclst$cluster, fromLast = TRUE)
-
-ggplot() +
-  geom_segment(data = df_Segment_Hclst,
-               aes(x = x, y = y, xend = xend, yend = yend,
-                   color = factor(cluster)),
-               linewidth = 0.7) +
-  geom_text(data = dend_Data$labels,
-            aes(x = x, y = y, label = label),
-            hjust = 1, angle = 90, size = 3) +
-  labs(title = "Dendrogram (Complete Linkage)",
-       x = "", y = "Height", color = "Cluster") +
-  theme(axis.text.x = element_blank(),
-        axis.ticks.x = element_blank(),
-        panel.grid = element_blank())
-
-```
-
-
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 7
-df_Hclust_Plot <- cbind(df_Clust_Plot_PCA, clst_Hclust)
-# Scatter plot: PC1 vs PC2
-gp_Hclust1 <- ggplot(df_Hclust_Plot, aes(x = PC2, y = PC1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_PCA$substance))) +
-  geom_mark_ellipse(aes(x = PC2, y = PC1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "PC2", y = "PC1")
-
-# Scatter plot: PC1 vs PC3
-gp_Hclust2 <- ggplot(df_Hclust_Plot, aes(x = PC3, y = PC1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_PCA$substance))) +
-  geom_mark_ellipse(aes(x = PC3, y = PC1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "PC3", y = "PC1")
-gp_Hclust1 + (gp_Hclust2 + theme(axis.text.y = element_blank(),
-                                 axis.title.y = element_blank())) + plot_layout(guides = "collect")
-
-```
-
-
-# K-Means
-
-To find the appropriate number of clusters, we can use the elbow test. If the elbow test does not work as expected, i.e. it does not flat out, we can still use the silhouette method.
-
-```{r}
-df_Kmeans_Elbow <- tibble(k = 2:8, wss_value = NA)
-df_Kmeans_Silhouette <- tibble(
-  k = 2:8, 
-  avg_silhouette = NA
-)
-
-for (i in 2:8) {
-  set.seed(123)
-  fit_Temp <- workflow() |>
-    add_recipe(rcp_Clust_PCA) |>
-    add_model(k_means(num_clusters = i) |> set_engine("stats")) |>
-    fit(data = df_Clust_Substance)
-  
-  df_Kmeans_Elbow$wss_value[df_Kmeans_Elbow$k == i] <- fit_Temp |> 
-    extract_fit_engine() |> 
-    pluck("tot.withinss")
-  
-
-  clusters <- fit_Temp |> extract_cluster_assignment()
-  # Prepare PCA data
-
-  # Calculate silhouette scores
-  sil <- cluster::silhouette(as.numeric(clusters$.cluster), dist(df_Clust_PCA))
-  
-  # Store average silhouette width
-  df_Kmeans_Silhouette$avg_silhouette[df_Kmeans_Silhouette$k == i] <- 
-    mean(sil[, 3])
-  
+```{r pca-components}
+parallel_analysis <- function(n, p, n_iter = 1000, percentile = 0.95, seed = 0) {
+  set.seed(seed)
+  eig <- replicate(n_iter, {
+    Z <- matrix(rnorm(n * p), n, p)
+    sort(eigen(cor(Z), symmetric = TRUE, only.values = TRUE)$values, decreasing = TRUE)
+  })
+  apply(eig, 1, quantile, probs = percentile)
 }
 
+cum <- cumsum(evr)
+pa_threshold <- parallel_analysis(n, p)
+
+print(round(data.frame(
+  Eigenwert             = eigvals,
+  `PA-Schwelle (95 %)`  = pa_threshold,
+  `Varianzanteil`       = evr,
+  kumuliert             = cum,
+  row.names = paste0("PC", 1:p), check.names = FALSE), 3))
+
+cat("\nKaiser-Kriterium (Eigenwert > 1):", sum(eigvals > 1), "\n")
+cat("Parallelanalyse:                 ", sum(eigvals > pa_threshold), "\n")
+cat("Komponenten für >= 80 % Varianz: ", which(cum >= 0.80)[1], "\n")
+
+scree <- data.frame(component = 1:p, eigenvalue = eigvals, pa = pa_threshold,
+                    evr = evr, cum = cum)
+
+p_scree <- ggplot(scree, aes(component)) +
+  geom_line(aes(y = eigenvalue, colour = "Beobachtete Eigenwerte")) +
+  geom_point(aes(y = eigenvalue, colour = "Beobachtete Eigenwerte")) +
+  geom_line(aes(y = pa, colour = "Parallelanalyse (95. Perzentil)"), linetype = "dashed") +
+  geom_point(aes(y = pa, colour = "Parallelanalyse (95. Perzentil)"), shape = 15) +
+  geom_hline(yintercept = 1, colour = "grey50", linetype = "dotted") +
+  scale_colour_manual(values = c("steelblue", "firebrick"), name = NULL) +
+  scale_x_continuous(breaks = 1:p) +
+  labs(x = "Komponente", y = "Eigenwert", title = "Scree-Plot") +
+  theme_bw() + theme(legend.position = "bottom")
+
+p_evr <- ggplot(scree, aes(component)) +
+  geom_col(aes(y = evr), fill = "steelblue", alpha = 0.7) +
+  geom_line(aes(y = cum)) + geom_point(aes(y = cum)) +
+  geom_hline(yintercept = 0.8, colour = "grey50", linetype = "dotted") +
+  scale_x_continuous(breaks = 1:p) +
+  labs(x = "Komponente", y = "Anteil erklärter Varianz", title = "Erklärte Varianz") +
+  theme_bw()
+
+p_scree + p_evr
 ```
 
+## Biplots
 
-```{r}
-# Plot elbow curve
-ggplot(df_Kmeans_Elbow, aes(x = k, y = wss_value)) +
-  geom_line(color = color_RUB_blue) +
-  geom_point(color = color_RUB_green) +
-  labs(title = "Elbow Method", 
-       x = "Number of Clusters (k)", 
-       y = "Inertia (Within-Cluster Sum of Squares)")
+Die Punkte sind die Proben (Scores), die Pfeile die Substanzen (Loadings). Substanzen, deren Pfeile in dieselbe Richtung zeigen, sind positiv korreliert.
 
+```{r biplot-function}
+biplot_pca <- function(pca, groups, pcs = c(1, 2), arrow_scale = NULL) {
+  i <- pcs[1]; j <- pcs[2]
+  scores <- as.data.frame(pca$x[, c(i, j)]); names(scores) <- c("x", "y")
+  scores$site <- groups
+
+  loadings <- sweep(pca$rotation[, c(i, j)], 2, pca$sdev[c(i, j)], "*")
+  if (is.null(arrow_scale)) {
+    arrow_scale <- 0.8 * max(abs(scores[, 1:2])) / max(abs(loadings))
+  }
+  arrows <- data.frame(substance = rownames(loadings),
+                       x = loadings[, 1] * arrow_scale,
+                       y = loadings[, 2] * arrow_scale)
+  ev <- pca$sdev^2 / sum(pca$sdev^2)
+
+  ggplot(scores, aes(x, y)) +
+    geom_hline(yintercept = 0, colour = "grey50", linetype = "dashed") +
+    geom_vline(xintercept = 0, colour = "grey50", linetype = "dashed") +
+    geom_point(aes(colour = site), alpha = 0.7, size = 1.5) +
+    geom_segment(data = arrows, aes(x = 0, y = 0, xend = x, yend = y),
+                 arrow = arrow(length = unit(0.2, "cm")), linewidth = 0.6) +
+    geom_label_repel(data = arrows, aes(label = substance), fontface = "bold",
+                     size = 3.5, label.size = 0, fill = scales::alpha("white", 0.7)) +
+    coord_equal() +
+    labs(x = sprintf("PC%d (%.1f %% Varianz)", i, 100 * ev[i]),
+         y = sprintf("PC%d (%.1f %% Varianz)", j, 100 * ev[j]),
+         title = "PCA-Biplot", colour = "Messstelle") +
+    theme_bw()
+}
 ```
 
-
-```{r}
-ggplot(df_Kmeans_Silhouette, aes(x = k, y = avg_silhouette)) +
-  geom_line(color = color_RUB_blue) +
-  geom_point(color = color_RUB_green) +
-  labs(
-    title = "Average Silhouette Score",
-    x = "Number of Clusters (k)",
-    y = "Average Silhouette Width"
-  )
-
+```{r biplots, fig.width = 9, fig.height = 7}
+biplot_pca(pca_full, site_labels, pcs = c(1, 2))
+biplot_pca(pca_full, site_labels, pcs = c(1, 3))
+biplot_pca(pca_full, site_labels, pcs = c(2, 3))
 ```
 
+# Schritt 3: Gemeinsam auftretende Substanzen
 
-```{r}
-# Model specification
-mdl_Kmeans <- k_means(num_clusters = 4)
+Jetzt werden die Substanzen geclustert. Distanzmaß ist 1 − Spearman-Korrelation: Substanzen, die gemeinsam steigen und fallen, liegen nah beieinander.
 
-# Workflow
-wflow_Kmeans <- workflow() |>
-  add_recipe(rcp_Clust_PCA) |>
-  add_model(mdl_Kmeans)
+**Leitfragen**
 
-# Fit the model
-fit_Kmeans <- fit(wflow_Kmeans, data = df_Clust_Substance)
-fit_Kmeans$fit
-# Extract cluster assignments
-clst_Kmeans <- fit_Kmeans |>
-  extract_cluster_assignment()
-clst_Kmeans_Centroids <- fit_Kmeans |> extract_centroids()
+* Welche Substanzgruppen ergeben sich, und wie eng hängen die Substanzen innerhalb einer Gruppe zusammen?
 
+```{r substance-clustering, fig.width = 6, fig.height = 4}
+rho      <- cor(X_prep, method = "spearman")
+dist_sub <- as.dist(1 - rho)                     # 1 - abs(rho), um das Vorzeichen zu ignorieren
+hc       <- hclust(dist_sub, method = "average")
 
+n_sub_clusters <- 3                               # nach Blick auf das Dendrogramm anpassen
+plot(hc, main = "Hierarchisches Clustering der Substanzen", xlab = "", sub = "",
+     ylab = "1 - Spearman rho")
+rect.hclust(hc, k = n_sub_clusters, border = "darkorange")
+
+sub_clusters <- cutree(hc, k = n_sub_clusters)
+sort(sub_clusters)
 ```
 
-
-
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 7
-df_Kmeans_Plot <- cbind(df_Clust_Plot_PCA, clst_Kmeans)
-# Scatter plot: PC1 vs PC2
-gp_Kmeans1 <- ggplot(df_Kmeans_Plot, aes(x = PC2, y = PC1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_PCA$substance))) +
-  geom_point(data = clst_Kmeans_Centroids, 
-             aes(x = PC2, y = PC1, color = .cluster), 
-             shape = "X", size = 4) +
-  geom_mark_ellipse(aes(x = PC2, y = PC1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "PC2", y = "PC1")
-
-# Scatter plot: PC1 vs PC3
-gp_Kmeans2 <- ggplot(df_Kmeans_Plot, aes(x = PC3, y = PC1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_PCA$substance))) +
-  geom_point(data = clst_Kmeans_Centroids, 
-             aes(x = PC3, y = PC1, color = .cluster), 
-             shape = "X", size = 4) +
-  geom_mark_ellipse(aes(x = PC3, y = PC1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "PC3", y = "PC1")
-gp_Kmeans1 + (gp_Kmeans2 + theme(axis.text.y = element_blank(),
-                                 axis.title.y = element_blank())) + plot_layout(guides = "collect")
-
+```{r clustermap, fig.width = 7, fig.height = 7}
+pheatmap(rho, clustering_method = "average",
+         clustering_distance_rows = as.dist(1 - rho),
+         clustering_distance_cols = as.dist(1 - rho),
+         color = colorRampPalette(c("#3B4CC0", "white", "#B40426"))(101),
+         breaks = seq(-1, 1, length.out = 102),
+         display_numbers = TRUE, number_format = "%.2f")
 ```
 
+# Schritt 4: Clustering der Proben
 
+Jetzt betrachten wir die **Proben** (Stundenwerte): Wir stellen sie mit PCA, UMAP und t-SNE in 2D dar und clustern sie mit k-Means und HDBSCAN. Geclustert wird im vollständigen standardisierten Raum.
 
-# DBSCAN
+**Leitfragen**
 
-```{r}
-# dbscan -----------
+* Wie viele Gruppen zeigen die Einbettungen, und welchen Messstellen entsprechen sie?
+* Wie viele Cluster k sollten beim k-Means gewählt werden (Elbow- und Silhouette-Methode)?
+* Stimmen die Cluster mit den Messstellen überein? Was bedeutet es, wenn zwei Messstellen nicht unterscheidbar sind?
+* Welche Hyperparameter beeinflussen das Ergebnis?
 
-fit_DBSCAN <- dbscan(df_Clust_PCA, eps = 2, minPts = 2)
-clst_DBSCAN <- paste0("Cluster_", fit_DBSCAN$cluster)
-clst_DBSCAN[clst_DBSCAN == "Cluster_0"] <- NA
+## Einbettungen
 
-
-
-```
-
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 7
-df_DBSCAN_Plot <- cbind(df_Clust_Plot_PCA, .cluster = clst_DBSCAN)
-# Scatter plot: PC1 vs PC2
-gp_DBSCAN1 <- ggplot(df_DBSCAN_Plot, aes(x = PC2, y = PC1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_PCA$substance))) +
-  geom_mark_ellipse(aes(x = PC2, y = PC1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "PC2", y = "PC1")
-
-# Scatter plot: PC1 vs PC3
-gp_DBSCAN2 <- ggplot(df_DBSCAN_Plot, aes(x = PC3, y = PC1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_PCA$substance))) +
-  geom_mark_ellipse(aes(x = PC3, y = PC1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "PC3", y = "PC1")
-gp_DBSCAN1 + (gp_DBSCAN2 + theme(axis.text.y = element_blank(),
-                                 axis.title.y = element_blank())) + plot_layout(guides = "collect")
-
-```
-
-
-# UMAP
-
-Instead of PCA, one can also use UMAP for dimensionality reduction.
-
-
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 8
-# Recipe for UMAP on clustering data
+```{r embeddings}
 set.seed(42)
-rcp_Clust_UMAP <- recipe(~ ., data = df_Clust_Substance) |>
-  step_YeoJohnson(all_predictors()) |>  
-  step_normalize(all_predictors()) |>  # normalize all numeric columns
-  step_umap(all_predictors(), num_comp = 3)  # keep first 4 PCs
+emb_umap <- umap(X_prep, n_neighbors = 15, min_dist = 0.1)
 
-# Prep and bake
-df_Clust_UMAP <- prep(rcp_Clust_UMAP) |> bake(new_data = NULL)
-df_Clust_Plot_UMAP <- df_Clust_UMAP
-df_Clust_Plot_UMAP$substance <- rownames(df_Clust_Substance)
-ggplot(df_Clust_Plot_UMAP, aes(x = .panel_x, y = .panel_y)) +
-  geom_point(aes(shape = substance), color = color_RUB_blue) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_UMAP$substance))) +
-  geom_autodensity(alpha = 0.8, fill = color_RUB_green, color = color_RUB_blue) +
-  facet_matrix(vars(-substance), layer.diag = 2)
+# t-SNE mit den (skalierten) PCA-Scores initialisieren
+set.seed(42)
+pca_init <- pca_full$x[, 1:2] / sd(pca_full$x[, 1]) * 1e-4
+emb_tsne <- Rtsne(X_prep, dims = 2, perplexity = min(30, (n - 1) / 3),
+                  Y_init = pca_init, pca = FALSE, check_duplicates = FALSE)$Y
 
+emb <- list(PCA = pca_full$x[, 1:2], UMAP = emb_umap, `t-SNE` = emb_tsne)
 ```
 
+## k-Means: Wahl von k
 
+```{r kmeans-k, fig.height = 4}
+ks <- 1:8
+d_samples <- dist(X_prep)
 
-## Hierachical 
+wss <- sapply(ks, function(k) {
+  set.seed(0); kmeans(X_prep, centers = k, nstart = 20)$tot.withinss
+})
+sil <- sapply(ks[-1], function(k) {
+  set.seed(0)
+  km <- kmeans(X_prep, centers = k, nstart = 20)
+  mean(silhouette(km$cluster, d_samples)[, "sil_width"])
+})
+best_k <- ks[-1][which.max(sil)]
+cat(sprintf("k-Means: beste Silhouette bei k = %d (%.3f)\n", best_k, max(sil)))
 
-```{r}
-# HIERARCHICAL CLUSTERING ------------
+p_elbow <- ggplot(data.frame(k = ks, wss = wss), aes(k, wss)) +
+  geom_line() + geom_point() + scale_x_continuous(breaks = ks) +
+  labs(x = "k", y = "Summe der quadrierten Abstände", title = "Elbow-Methode") + theme_bw()
+p_sil <- ggplot(data.frame(k = ks[-1], sil = sil), aes(k, sil)) +
+  geom_line() + geom_point() + scale_x_continuous(breaks = ks) +
+  labs(x = "k", y = "Mittlere Silhouette", title = "Silhouette-Methode") + theme_bw()
+p_elbow + p_sil
 
-mdl_Hclust <- hier_clust(
-  num_clusters = 4,
-  linkage_method = "complete"  # or "single", "average", "ward.D2"
-) |>
-  set_engine("stats")
-
-# Workflow
-wflow_Hclust_UMAP <- workflow() |>
-  add_recipe(rcp_Clust_UMAP) |>
-  add_model(mdl_Hclust)
-
-# Fit the model
-fit_Hclust_UMAP <- fit(wflow_Hclust_UMAP, data = df_Clust_Substance)
-
-# Extract cluster assignments
-clst_Hclust_UMAP <- fit_Hclust_UMAP |>
-  extract_cluster_assignment()
-
-
+set.seed(0)
+km_labels <- kmeans(X_prep, centers = best_k, nstart = 20)$cluster
 ```
 
+## HDBSCAN
 
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 8
-label_clst_Hclust_UMAP <- clst_Hclust_UMAP$.cluster
-names(label_clst_Hclust_UMAP) <- rownames(df_Clust_Substance)
-mat_Dist_UMAP <- dist(df_Clust_UMAP)
-df_Hc_UMAP <- hclust(mat_Dist_UMAP, method = "complete")
-# Set labels (same order as df_Clust_Substance)
-df_Hc_UMAP$labels <- rownames(df_Clust_Substance)
-# Convert to dendro format
-dend_Data_UMAP <- as.dendrogram(df_Hc_UMAP) |> dendro_data()
-df_clst_Match_UMAP <- tibble(
-  label = dend_Data_UMAP$labels$label,
-  cluster = label_clst_Hclust_UMAP[dend_Data_UMAP$labels$label]
-)
+HDBSCAN ist dichtebasiert, bestimmt die Anzahl der Cluster selbst und kennzeichnet Ausreißer als Rauschen (im R-Paket `dbscan` mit Cluster 0).
 
-# Join segment → label → cluster
-df_Segment_Hclst_UMAP <- dend_Data_UMAP$segments %>%
-  left_join(dend_Data_UMAP$labels %>% dplyr::select(label, x), by = "x") %>%
-  left_join(df_clst_Match_UMAP, by = "label")
-
-# Fill NA cluster values upward in tree
-df_Segment_Hclst_UMAP$cluster <- zoo::na.locf(df_Segment_Hclst_UMAP$cluster, fromLast = TRUE)
-
-ggplot() +
-  geom_segment(data = df_Segment_Hclst_UMAP,
-               aes(x = x, y = y, xend = xend, yend = yend,
-                   color = factor(cluster)),
-               linewidth = 0.7) +
-  geom_text(data = dend_Data_UMAP$labels,
-            aes(x = x, y = y, label = label),
-            hjust = 1, angle = 90, size = 3) +
-  labs(title = "Dendrogram (Complete Linkage)",
-       x = "", y = "Height", color = "Cluster") +
-  theme(axis.text.x = element_blank(),
-        axis.ticks.x = element_blank(),
-        panel.grid = element_blank())
-
+```{r hdbscan}
+hdb_labels <- hdbscan(X_prep, minPts = max(5, n %/% 20))$cluster
+cat(sprintf("HDBSCAN: %d Cluster, %.1f %% Rauschen\n",
+            length(setdiff(unique(hdb_labels), 0)), 100 * mean(hdb_labels == 0)))
 ```
 
+## Vergleich mit den Messstellen
 
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 7
-df_Hclust_Plot_UMAP <- cbind(df_Clust_Plot_UMAP, clst_Hclust_UMAP)
-# Scatter plot: UMAP1 vs UMAP2
-gp_Hclust1_UMAP <- ggplot(df_Hclust_Plot_UMAP, aes(x = UMAP2, y = UMAP1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_UMAP$substance))) +
-  geom_mark_ellipse(aes(x = UMAP2, y = UMAP1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "UMAP2", y = "UMAP1")
-
-# Scatter plot: UMAP1 vs UMAP3
-gp_Hclust2_UMAP <- ggplot(df_Hclust_Plot_UMAP, aes(x = UMAP3, y = UMAP1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_UMAP$substance))) +
-  geom_mark_ellipse(aes(x = UMAP3, y = UMAP1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "UMAP3", y = "UMAP1")
-gp_Hclust1_UMAP + (gp_Hclust2_UMAP + theme(axis.text.y = element_blank(),
-                                 axis.title.y = element_blank())) + plot_layout(guides = "collect")
-
+```{r cluster-vs-site}
+for (res in list(list("k-Means", km_labels), list("HDBSCAN", hdb_labels))) {
+  cat(sprintf("\n%s: Adjusted Rand Index gegenüber Messstelle = %.3f\n",
+              res[[1]], adjustedRandIndex(site_labels, res[[2]])))
+  print(table(Messstelle = site_labels, Cluster = res[[2]]))
+}
 ```
 
-
-## K-Means
-
-
-### k test
-
-```{r}
-df_Kmeans_Elbow_UMAP <- tibble(k = 2:8, wss_value = NA)
-df_Kmeans_Silhouette_UMAP <- tibble(
-  k = 2:8, 
-  avg_silhouette = NA
-)
-
-for (i in 2:8) {
-  set.seed(666)
-  fit_Temp <- workflow() |>
-    add_recipe(rcp_Clust_UMAP) |>
-    add_model(k_means(num_clusters = i) |> set_engine("stats")) |>
-    fit(data = df_Clust_Substance)
-  
-  df_Kmeans_Elbow_UMAP$wss_value[df_Kmeans_Elbow$k == i] <- fit_Temp |> 
-    extract_fit_engine() |> 
-    pluck("tot.withinss")
-  
-
-  clusters <- fit_Temp |> extract_cluster_assignment()
-  # Prepare UMAPA data
-  
-  # Calculate silhouette scores
-  sil <- cluster::silhouette(as.numeric(clusters$.cluster), dist(df_Clust_UMAP))
-  
-  # Store average silhouette width
-  df_Kmeans_Silhouette_UMAP$avg_silhouette[df_Kmeans_Silhouette$k == i] <- 
-    mean(sil[, 3])
-  
+```{r embedding-plots, fig.width = 15, fig.height = 12}
+scatter_emb <- function(xy, labels, title, legend_title) {
+  d <- data.frame(x = xy[, 1], y = xy[, 2], label = as.character(labels))
+  if (legend_title == "HDBSCAN") d$label[d$label == "0"] <- "Rauschen"
+  groups   <- setdiff(sort(unique(d$label)), "Rauschen")
+  cols_emb <- setNames(scales::hue_pal()(length(groups)), groups)
+  if ("Rauschen" %in% d$label) cols_emb <- c(cols_emb, Rauschen = "lightgrey")
+  ggplot(d, aes(x, y, colour = label)) +
+    geom_point(size = 0.8, alpha = 0.8) +
+    scale_colour_manual(values = cols_emb, name = legend_title) +
+    labs(title = title, x = NULL, y = NULL) +
+    theme_bw() +
+    theme(axis.text = element_blank(), axis.ticks = element_blank())
 }
 
-```
-
-
-```{r}
-# Plot elbow curve
-ggplot(df_Kmeans_Elbow_UMAP, aes(x = k, y = wss_value)) +
-  geom_line(color = color_RUB_blue) +
-  geom_point(color = color_RUB_green) +
-  labs(title = "Elbow Method", 
-       x = "Number of Clusters (k)", 
-       y = "Inertia (Within-Cluster Sum of Squares)")
-
-```
-
-
-```{r}
-ggplot(df_Kmeans_Silhouette_UMAP, aes(x = k, y = avg_silhouette)) +
-  geom_line(color = color_RUB_blue) +
-  geom_point(color = color_RUB_green) +
-  labs(
-    title = "Average Silhouette Score",
-    x = "Number of Clusters (k)",
-    y = "Average Silhouette Width"
-  )
-
-```
-
-
-```{r}
-# Model specification
-mdl_Kmeans <- k_means(num_clusters = 4)
-
-# Workflow
-wflow_Kmeans <- workflow() |>
-  add_recipe(rcp_Clust_UMAP) |>
-  add_model(mdl_Kmeans)
-
-# Fit the model
-fit_Kmeans_UMAP <- fit(wflow_Kmeans, data = df_Clust_Substance)
-fit_Kmeans_UMAP$fit
-# Extract cluster assignments
-clst_Kmeans_UMAP <- fit_Kmeans_UMAP |>
-  extract_cluster_assignment()
-clst_Kmeans_Centroids_UMAP <- fit_Kmeans_UMAP |> extract_centroids()
-
-
-```
-
-
-
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 7
-df_Kmeans_Plot_UMAP <- cbind(df_Clust_Plot_UMAP, clst_Kmeans_UMAP)
-# Scatter plot: UMAP1 vs UMAP2
-gp_Kmeans1_UMAP <- ggplot(df_Kmeans_Plot_UMAP, aes(x = UMAP2, y = UMAP1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_UMAP$substance))) +
-  geom_point(data = clst_Kmeans_Centroids_UMAP, 
-             aes(x = UMAP2, y = UMAP1, color = .cluster), 
-             shape = "X", size = 4) +
-  geom_mark_ellipse(aes(x = UMAP2, y = UMAP1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "UMAP2", y = "UMAP1")
-
-# Scatter plot: UMAP1 vs UMAP3
-gp_Kmeans2_UMAP <- ggplot(df_Kmeans_Plot_UMAP, aes(x = UMAP3, y = UMAP1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_UMAP$substance))) +
-  geom_point(data = clst_Kmeans_Centroids_UMAP, 
-             aes(x = UMAP3, y = UMAP1, color = .cluster), 
-             shape = "X", size = 4) +
-  geom_mark_ellipse(aes(x = UMAP3, y = UMAP1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "UMAP3", y = "UMAP1")
-gp_Kmeans1_UMAP + (gp_Kmeans2_UMAP + theme(axis.text.y = element_blank(),
-                                 axis.title.y = element_blank())) + plot_layout(guides = "collect")
-
-```
-
-
-
-## DBSCAN
-
-```{r}
-# dbscan -----------
-fit_DBSCAN_UMAP <- dbscan(df_Clust_UMAP, eps = 1, minPts = 2)
-clst_DBSCAN_UMAP <- paste0("Cluster_", fit_DBSCAN_UMAP$cluster)
-clst_DBSCAN_UMAP[clst_DBSCAN_UMAP == "Cluster_0"] <- NA
-
-```
-
-```{r}
-#| fig-fullwidth: true
-#| fig-width: 9
-#| fig-height: 7
-df_DBSCAN_Plot_UMAP <- cbind(df_Clust_Plot_UMAP, .cluster = clst_DBSCAN_UMAP)
-# Scatter plot: UMAP1 vs UMAP2
-gp_DBSCAN1_UMAP <- ggplot(df_DBSCAN_Plot_UMAP, aes(x = UMAP2, y = UMAP1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_UMAP$substance))) +
-  geom_mark_ellipse(aes(x = UMAP2, y = UMAP1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "UMAP2", y = "UMAP1")
-
-# Scatter plot: UMAP1 vs UMAP3
-gp_DBSCAN2_UMAP <- ggplot(df_DBSCAN_Plot_UMAP, aes(x = UMAP3, y = UMAP1, color = .cluster, shape = substance)) +
-  geom_point(size = 2) +
-  scale_shape_manual(values = 1:length(unique(df_Clust_Plot_UMAP$substance))) +
-  geom_mark_ellipse(aes(x = UMAP3, y = UMAP1, group = .cluster), alpha = 0.2, show.legend = FALSE) +
-  labs(x = "UMAP3", y = "UMAP1")
-gp_DBSCAN1_UMAP + (gp_DBSCAN2_UMAP + theme(axis.text.y = element_blank(),
-                                 axis.title.y = element_blank())) + plot_layout(guides = "collect")
-
-```
-
-
-
-# Consensus Matrix -- Co-clustering of substances
-
-```{r}
-mat_Clust <- as.matrix(df_Clust_Normal)
-int_K <- 4
-n_Obsevation <- nrow(mat_Clust)
-mat_Consensus <- matrix(0, n_Obsevation, n_Obsevation)
-n_Run <- 100
-for (i_Run in 1:n_Run) {
-  # you can choose any clustering algorithm (kmeans, pam, hclust)
-  fit <- kmeans(mat_Clust, centers = int_K)
-  clst_Km <- fit$cluster
-  # update mat_Consensus matrix
-  for (i in 1:n_Obsevation) {
-    for (j in 1:n_Obsevation) {
-      if (clst_Km[i] == clst_Km[j]) mat_Consensus[i, j] <- mat_Consensus[i, j] + 1
-    }
+rows_lab <- list(Messstelle = site_labels, `k-Means` = km_labels, HDBSCAN = hdb_labels)
+plots <- list()
+for (rname in names(rows_lab)) {
+  for (ename in names(emb)) {
+    plots[[length(plots) + 1]] <- scatter_emb(emb[[ename]], rows_lab[[rname]],
+                                              paste(ename, "-", rname), rname)
   }
 }
-
-# normalize to 0–1
-mat_Consensus <- mat_Consensus / n_Run
-rownames(mat_Consensus) <- rownames(df_Clust_Normal)
-colnames(mat_Consensus) <- rownames(df_Clust_Normal)
-# melt matrix
-df_Consensus_Plot <- melt(mat_Consensus)
-colnames(df_Consensus_Plot) <- c("Substance1", "Substance2", "Prob")
-
-# optional: order substances by hierarchical clustering
-hc_Con <- hclust(dist(mat_Consensus))
-idx_Order <- hc_Con$labels[hc_Con$order]
-df_Consensus_Plot$Substance1 <- factor(df_Consensus_Plot$Substance1, levels = idx_Order)
-df_Consensus_Plot$Substance2 <- factor(df_Consensus_Plot$Substance2, levels = idx_Order)
-
-# heatmap
-ggplot(df_Consensus_Plot, aes(Substance1, Substance2, fill = Prob)) +
-  geom_tile(color = "grey96") +
-  scale_fill_gradientn("Co-clustering\nProbability", colors = color_DRESDEN[-c(1:3)]) +
-  coord_fixed(ratio = 1, expand = FALSE) +
-  theme(axis.title.x = element_blank(),
-        axis.title.y = element_blank(),
-        axis.text.x = element_text(angle = 90, hjust = 1))
-
+wrap_plots(plots, ncol = 3, guides = "collect")
 ```
 
+## Optional: Einfluss von `n_neighbors` auf UMAP
+
+Zum Ausführen `eval = TRUE` setzen.
+
+```{r umap-neighbors, eval = FALSE, fig.width = 15, fig.height = 5}
+plots_u <- lapply(c(5, 15, 30), function(nn) {
+  set.seed(42)
+  e <- umap(X_prep, n_neighbors = nn, min_dist = 0.1)
+  ggplot(data.frame(x = e[, 1], y = e[, 2], site = site_labels), aes(x, y, colour = site)) +
+    geom_point(size = 0.8, alpha = 0.8) +
+    labs(title = sprintf("UMAP (n_neighbors = %d)", nn), x = "UMAP1", y = "UMAP2",
+         colour = "Messstelle") +
+    theme_bw()
+})
+wrap_plots(plots_u, ncol = 3, guides = "collect")
+```
+
+# Schritt 5: NMF – Quellprofile
+
+Die NMF zerlegt die Konzentrationsmatrix in Profile (welche Substanzen treten gemeinsam auf) und Beiträge (wie stark ist jedes Profil in einer Probe vertreten). Da Konzentrationen nicht negativ sein können, werden die Daten nur skaliert, nicht zentriert.
+
+**Leitfragen**
+
+* Wie viele Profile k sind sinnvoll?
+* Welche Substanzen prägen die einzelnen Profile?
+* An welchen Messstellen sind die Profile besonders stark vertreten, und welche Quelle steckt vermutlich dahinter?
+
+Die folgende Funktion berechnet die NMF mit den multiplikativen Update-Regeln nach Lee & Seung und behält das beste Ergebnis aus mehreren Zufallsstarts.
+
+```{r nmf-function}
+nmf_mu <- function(X, k, n_iter = 2000, n_start = 5, tol = 1e-6, seed = 0) {
+  X <- as.matrix(X); eps <- 1e-10
+  set.seed(seed)
+  best <- NULL
+  for (s in seq_len(n_start)) {
+    W <- matrix(runif(nrow(X) * k, 0, sqrt(mean(X) / k)), nrow(X), k)
+    H <- matrix(runif(k * ncol(X), 0, sqrt(mean(X) / k)), k, ncol(X))
+    err_old <- Inf
+    for (it in seq_len(n_iter)) {
+      H <- H * (t(W) %*% X) / (t(W) %*% W %*% H + eps)
+      W <- W * (X %*% t(H)) / (W %*% H %*% t(H) + eps)
+      err <- sqrt(sum((X - W %*% H)^2))         # Frobenius-Norm
+      if (abs(err_old - err) / err < tol) break
+      err_old <- err
+    }
+    if (is.null(best) || err < best$err) best <- list(W = W, H = H, err = err)
+  }
+  colnames(best$H) <- colnames(X)
+  best
+}
+```
+
+## Wahl von k
+
+```{r nmf-k, fig.width = 5, fig.height = 3.5}
+df_n   <- drop_na(df, all_of(cols))
+site_n <- df_n$site
+X_raw  <- as.matrix(df_n[, cols])
+stopifnot("NMF braucht nicht-negative Werte" = all(X_raw >= 0))
+
+X_nmf <- sweep(X_raw, 2, apply(X_raw, 2, sd), "/")   # gleiches Gewicht je Substanz
+# Alternative für sehr schiefe Daten: log1p(X_raw), danach durch die Standardabweichung teilen
+
+ks_nmf <- 1:(length(cols) - 1)
+errs <- sapply(ks_nmf, function(k) nmf_mu(X_nmf, k, n_start = 3)$err)
+
+ggplot(data.frame(k = ks_nmf, err = errs), aes(k, err)) +
+  geom_line() + geom_point(size = 2) +
+  scale_x_continuous(breaks = ks_nmf) +
+  labs(x = "Anzahl Profile k", y = "Rekonstruktionsfehler (Frobenius)",
+       title = "NMF: Wahl von k (Knick suchen)") +
+  theme_bw()
+```
+
+## Profile und ihre Beiträge
+
+```{r nmf-final, fig.width = 13, fig.height = 4.5}
+k_nmf   <- 3                                        # nach Blick auf den Knick anpassen
+nmf_fit <- nmf_mu(X_nmf, k_nmf)
+W <- nmf_fit$W                                      # Proben x Profile
+H <- nmf_fit$H                                      # Profile x Substanzen
+
+comp_names <- paste("Profil", 1:k_nmf)
+rownames(H) <- comp_names; colnames(W) <- comp_names
+H_norm <- H / apply(H, 1, max)                      # jedes Profil auf seine größte Substanz normieren
+
+pheatmap(H_norm, cluster_rows = FALSE, cluster_cols = FALSE,
+         color = viridisLite::viridis(100), breaks = seq(0, 1, length.out = 101),
+         display_numbers = TRUE, number_format = "%.2f",
+         main = "NMF-Profile (Gewicht der Substanzen)")
+
+as.data.frame(W / rowSums(W)) |>
+  mutate(site = factor(site_n, levels = sites_order)) |>
+  group_by(site) |>
+  summarise(across(everything(), mean)) |>
+  pivot_longer(-site, names_to = "profile", values_to = "contribution") |>
+  ggplot(aes(site, contribution, fill = profile)) +
+  geom_col(colour = "white") +
+  scale_fill_brewer(palette = "Set2") +
+  labs(x = NULL, y = "Mittlerer relativer Beitrag", fill = NULL,
+       title = "Beitrag der Profile je Messstelle") +
+  theme_bw() + theme(axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+```{r nmf-boxplots, fig.width = 12, fig.height = 4}
+as.data.frame(W) |>
+  mutate(site = factor(site_n, levels = sites_order)) |>
+  pivot_longer(-site, names_to = "profile", values_to = "weight") |>
+  ggplot(aes(site, weight, fill = site)) +
+  geom_boxplot(outlier.size = 0.8) +
+  facet_wrap(~ profile, scales = "free_y") +
+  labs(x = NULL, y = "Beitrag") +
+  theme_bw() +
+  theme(legend.position = "none", axis.text.x = element_text(angle = 35, hjust = 1))
+
+X_hat <- W %*% H
+r2 <- 1 - sum((X_nmf - X_hat)^2) / sum(sweep(X_nmf, 2, colMeans(X_nmf))^2)
+cat(sprintf("NMF mit %d Profilen: R² der Rekonstruktion = %.3f\n", k_nmf, r2))
+```
+
+# Schritt 6: Ergebnisse vergleichen und Quellen zuordnen
+
+Zum Abschluss führen wir die Ergebnisse der einzelnen Schritte für jede Substanz in einer Tabelle zusammen:
+
+* **Cluster:** Substanzgruppe aus dem hierarchischen Clustering (Schritt 3)
+* **Loading PC1:** Ladung auf der ersten Hauptkomponente (Schritt 2)
+* **NMF-Profil:** Profil, in dem die Substanz das größte relative Gewicht hat (Schritt 5)
+* **Höchste Messstelle / Faktor max/min:** Messstelle mit dem höchsten Median und Verhältnis von höchstem zu niedrigstem Median (Schritt 1)
+
+```{r summary-table}
+site_medians <- df |>
+  group_by(site) |>
+  summarise(across(all_of(cols), median))
+med <- as.matrix(site_medians[, cols]); rownames(med) <- site_medians$site
+
+pc1_loading <- pca_full$rotation[, 1] * pca_full$sdev[1]
+
+result <- tibble(
+  Substanz             = cols,
+  Cluster              = sub_clusters[cols],
+  `Loading PC1`        = round(pc1_loading[cols], 2),
+  `NMF-Profil`         = rownames(H_norm)[apply(H_norm[, cols], 2, which.max)],
+  `Höchste Messstelle` = rownames(med)[apply(med, 2, which.max)],
+  `Faktor max/min`     = round(apply(med, 2, max) / apply(med, 2, min), 2)
+) |>
+  arrange(Cluster)
+
+knitr::kable(result)
+```
+
+**Aufgabe:** Ordnen Sie jede Substanzgruppe einer Quelle zu (Kläranlage und Flughafen, Industrie A, Industrie B oder Hintergrundbelastung) und begründen Sie die Zuordnung mit den Ergebnissen aus den Schritten 1 bis 5.
+
+**Diskussion**
+
+* Laut Vorwissen tragen Kläranlage und Flughafen Substanz B ein. Wie deutlich ist dieses Signal im Datensatz, und woran könnte das liegen?
+* Wie verändern sich die Ergebnisse mit anderen Hyperparametern (Anzahl Komponenten, k, n_neighbors, Perplexity)?

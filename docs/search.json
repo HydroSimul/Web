@@ -628,12 +628,12 @@
   {
     "objectID": "mldl/ml_clustering.html",
     "href": "mldl/ml_clustering.html",
-    "title": "Clustering",
+    "title": "Unsupervised Learning",
     "section": "",
-    "text": "library(tidymodels)\nlibrary(tidyverse)\ntheme_set(theme_bw())\nlibrary(tidyclust)\nlibrary(embed)\n# library(cluster)\nlibrary(dbscan)\nlibrary(ggdendro)\nlibrary(patchwork)\nlibrary(ggforce)\nlibrary(reshape2)\n\n\ncolor_RUB_blue &lt;- \"#17365c\"\ncolor_RUB_green &lt;- \"#8dae10\"\ncolor_TUD_pink &lt;- \"#EC008D\"\ncolor_DRESDEN &lt;- c(\"#03305D\", \"#28618C\", \"#539DC5\", \"#84D1EE\", \"#009BA4\", \"#13A983\", \"#93C356\", \"#BCCF02\")\n\n\ndf_Substance &lt;- read.csv(\"../data_share/df_2010_bafg.csv\", row.names = 1)",
+    "text": "Für ein Flusseinzugsgebiet liegen stündliche Messungen für Januar 2024 vor: Konzentrationen der Substanzen A bis G (µg/L) und der Abfluss (m³/s) an vier Messstellen.\nEinzugsgebiet. Es gibt vier Quellen: Kläranlage (WWTP), Flughafen, Industrie A und Industrie B. Die Abläufe von Kläranlage und Flughafen treffen sich an der Messstelle WWTP-Airport. Dieses Wasser fließt zur Messstelle WWTP-Airport-IndustryA, an der zusätzlich Industrie A einleitet. Danach kommt Industrie B hinzu (Messstelle WWTP-Airport-IndustryA-B), anschließend fließt das Wasser zur Messstelle Downstream.\nVorwissen.\n\nSubstanz B stammt aus der Kläranlage und wird von Flughafenflächen abgespült.\nSubstanz E wird von einem Industriebetrieb eingeleitet.\nAlle Substanzen können zusätzlich eine Hintergrundbelastung haben.\n\nLeitfrage. Welche Substanzen treten gemeinsam auf, und welchen Quellen lassen sie sich zuordnen?\nArbeitsschritte.\n\nDatensatz explorativ untersuchen (Zeitreihen, Pairplot)\nPCA: Eignung prüfen, Anzahl Komponenten wählen, Biplots deuten\nSubstanzen hierarchisch clustern (Korrelationsdistanz)\nProben mit UMAP und t-SNE darstellen, mit k-Means und HDBSCAN clustern\nNMF: Quellprofile bestimmen\nErgebnisse vergleichen und Quellen zuordnen",
     "crumbs": [
       "ML / DL",
-      "Clustering"
+      "Unsupervised Learning"
     ]
   },
   {
@@ -2990,6 +2990,149 @@
     "crumbs": [
       "WaterGAP3",
       "File I/O"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#zeitreihen",
+    "href": "mldl/ml_clustering.html#zeitreihen",
+    "title": "Unsupervised Learning",
+    "section": "3.1 Zeitreihen",
+    "text": "3.1 Zeitreihen\n\nlocation &lt;- \"Downstream\"\n\ndf |&gt;\n  filter(site == location) |&gt;\n  pivot_longer(all_of(cols), names_to = \"substance\", values_to = \"conc\") |&gt;\n  mutate(substance = paste(\"Substanz\", str_remove(substance, \"subst_\"))) |&gt;\n  ggplot(aes(timestamp, conc, colour = substance)) +\n  geom_point(size = 1) +\n  labs(title = location, x = \"Tag\", y = \"Konzentration (µg/L)\", colour = NULL) +\n  theme_bw()\n\n\n\n\n\n\n\ndf |&gt;\n  ggplot(aes(timestamp, discharge_m3s, colour = site)) +\n  geom_line(linewidth = 0.8) +\n  labs(x = \"Tag\", y = \"Abfluss (m³/s)\", colour = \"Messstelle\") +\n  theme_bw()",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#tagesmediane-je-messstelle",
+    "href": "mldl/ml_clustering.html#tagesmediane-je-messstelle",
+    "title": "Unsupervised Learning",
+    "section": "3.2 Tagesmediane je Messstelle",
+    "text": "3.2 Tagesmediane je Messstelle\n\npalette_subst &lt;- c(\"#0072B2\", \"#E69F00\", \"#009E73\", \"#D55E00\",\n                   \"#CC79A7\", \"#56B4E9\", \"#F0E442\")\n\ndf |&gt;\n  group_by(site, day) |&gt;\n  summarise(across(all_of(cols), median), .groups = \"drop\") |&gt;\n  pivot_longer(all_of(cols), names_to = \"substance\", values_to = \"conc\") |&gt;\n  mutate(substance = factor(paste(\"Substanz\", str_remove(substance, \"subst_\")),\n                            levels = paste(\"Substanz\", LETTERS[1:7])),\n         site = factor(site, levels = sites_order)) |&gt;\n  ggplot(aes(factor(day), conc, fill = substance)) +\n  geom_col(width = 0.9) +\n  facet_wrap(~ site, ncol = 1) +\n  scale_fill_manual(values = palette_subst) +\n  labs(x = \"Tag\", y = \"Tagesmedian der Konzentration (µg/L)\", fill = NULL) +\n  theme_bw() +\n  theme(axis.text.x = element_text(angle = 90, vjust = 0.5))",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#pairplot",
+    "href": "mldl/ml_clustering.html#pairplot",
+    "title": "Unsupervised Learning",
+    "section": "3.3 Pairplot",
+    "text": "3.3 Pairplot\nDer Pairplot zeigt alle paarweisen Streudiagramme der Substanzen, eingefärbt nach Messstelle.\n\nggpairs(df, columns = cols, aes(colour = site, alpha = 0.5),\n        upper = list(continuous = wrap(\"points\", size = 0.4)),\n        lower = list(continuous = wrap(\"points\", size = 0.4)),\n        diag  = list(continuous = wrap(\"densityDiag\", alpha = 0.4)),\n        legend = 1) +\n  theme_bw() +\n  theme(legend.position = \"right\")",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#eignung-der-daten",
+    "href": "mldl/ml_clustering.html#eignung-der-daten",
+    "title": "Unsupervised Learning",
+    "section": "4.1 Eignung der Daten",
+    "text": "4.1 Eignung der Daten\n\nBartlett-Test auf Sphärizität: H0 = die Substanzen sind unkorreliert. Nur wenn H0 abgelehnt wird, ist eine PCA sinnvoll.\nKaiser-Meyer-Olkin (KMO): Werte über 0,6 sprechen für eine Eignung der Daten.\n\n\nbart &lt;- cortest.bartlett(cor(X_prep), n = n)\ncat(sprintf(\"Bartlett-Test: chi2 = %.2f, df = %d, p = %.3g\\n\",\n            bart$chisq, bart$df, bart$p.value))\n\nBartlett-Test: chi2 = 7350.97, df = 21, p = 0\n\nkmo_res &lt;- KMO(X_prep)\ncat(sprintf(\"KMO gesamt: %.3f\\n\", kmo_res$MSA))\n\nKMO gesamt: 0.733\n\nprint(round(kmo_res$MSAi, 3))\n\nsubst_A subst_B subst_C subst_D subst_E subst_F subst_G \n  0.739   0.825   0.756   0.705   0.704   0.906   0.681",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#anzahl-der-komponenten",
+    "href": "mldl/ml_clustering.html#anzahl-der-komponenten",
+    "title": "Unsupervised Learning",
+    "section": "4.2 Anzahl der Komponenten",
+    "text": "4.2 Anzahl der Komponenten\nDrei Kriterien im Vergleich: Kaiser-Kriterium (Eigenwert &gt; 1), Parallelanalyse (Eigenwerte über denen von Zufallsdaten gleicher Größe) und Anteil erklärter Varianz (≥ 80 %).\n\nparallel_analysis &lt;- function(n, p, n_iter = 1000, percentile = 0.95, seed = 0) {\n  set.seed(seed)\n  eig &lt;- replicate(n_iter, {\n    Z &lt;- matrix(rnorm(n * p), n, p)\n    sort(eigen(cor(Z), symmetric = TRUE, only.values = TRUE)$values, decreasing = TRUE)\n  })\n  apply(eig, 1, quantile, probs = percentile)\n}\n\ncum &lt;- cumsum(evr)\npa_threshold &lt;- parallel_analysis(n, p)\n\nprint(round(data.frame(\n  Eigenwert             = eigvals,\n  `PA-Schwelle (95 %)`  = pa_threshold,\n  `Varianzanteil`       = evr,\n  kumuliert             = cum,\n  row.names = paste0(\"PC\", 1:p), check.names = FALSE), 3))\n\n    Eigenwert PA-Schwelle (95 %) Varianzanteil kumuliert\nPC1     2.980              1.092         0.426     0.426\nPC2     1.128              1.058         0.161     0.587\nPC3     0.988              1.033         0.141     0.728\nPC4     0.876              1.012         0.125     0.853\nPC5     0.528              0.993         0.075     0.929\nPC6     0.335              0.974         0.048     0.977\nPC7     0.164              0.954         0.023     1.000\n\ncat(\"\\nKaiser-Kriterium (Eigenwert &gt; 1):\", sum(eigvals &gt; 1), \"\\n\")\n\n\nKaiser-Kriterium (Eigenwert &gt; 1): 2 \n\ncat(\"Parallelanalyse:                 \", sum(eigvals &gt; pa_threshold), \"\\n\")\n\nParallelanalyse:                  2 \n\ncat(\"Komponenten für &gt;= 80 % Varianz: \", which(cum &gt;= 0.80)[1], \"\\n\")\n\nKomponenten für &gt;= 80 % Varianz:  4 \n\nscree &lt;- data.frame(component = 1:p, eigenvalue = eigvals, pa = pa_threshold,\n                    evr = evr, cum = cum)\n\np_scree &lt;- ggplot(scree, aes(component)) +\n  geom_line(aes(y = eigenvalue, colour = \"Beobachtete Eigenwerte\")) +\n  geom_point(aes(y = eigenvalue, colour = \"Beobachtete Eigenwerte\")) +\n  geom_line(aes(y = pa, colour = \"Parallelanalyse (95. Perzentil)\"), linetype = \"dashed\") +\n  geom_point(aes(y = pa, colour = \"Parallelanalyse (95. Perzentil)\"), shape = 15) +\n  geom_hline(yintercept = 1, colour = \"grey50\", linetype = \"dotted\") +\n  scale_colour_manual(values = c(\"steelblue\", \"firebrick\"), name = NULL) +\n  scale_x_continuous(breaks = 1:p) +\n  labs(x = \"Komponente\", y = \"Eigenwert\", title = \"Scree-Plot\") +\n  theme_bw() + theme(legend.position = \"bottom\")\n\np_evr &lt;- ggplot(scree, aes(component)) +\n  geom_col(aes(y = evr), fill = \"steelblue\", alpha = 0.7) +\n  geom_line(aes(y = cum)) + geom_point(aes(y = cum)) +\n  geom_hline(yintercept = 0.8, colour = \"grey50\", linetype = \"dotted\") +\n  scale_x_continuous(breaks = 1:p) +\n  labs(x = \"Komponente\", y = \"Anteil erklärter Varianz\", title = \"Erklärte Varianz\") +\n  theme_bw()\n\np_scree + p_evr",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#biplots",
+    "href": "mldl/ml_clustering.html#biplots",
+    "title": "Unsupervised Learning",
+    "section": "4.3 Biplots",
+    "text": "4.3 Biplots\nDie Punkte sind die Proben (Scores), die Pfeile die Substanzen (Loadings). Substanzen, deren Pfeile in dieselbe Richtung zeigen, sind positiv korreliert.\n\nbiplot_pca &lt;- function(pca, groups, pcs = c(1, 2), arrow_scale = NULL) {\n  i &lt;- pcs[1]; j &lt;- pcs[2]\n  scores &lt;- as.data.frame(pca$x[, c(i, j)]); names(scores) &lt;- c(\"x\", \"y\")\n  scores$site &lt;- groups\n\n  loadings &lt;- sweep(pca$rotation[, c(i, j)], 2, pca$sdev[c(i, j)], \"*\")\n  if (is.null(arrow_scale)) {\n    arrow_scale &lt;- 0.8 * max(abs(scores[, 1:2])) / max(abs(loadings))\n  }\n  arrows &lt;- data.frame(substance = rownames(loadings),\n                       x = loadings[, 1] * arrow_scale,\n                       y = loadings[, 2] * arrow_scale)\n  ev &lt;- pca$sdev^2 / sum(pca$sdev^2)\n\n  ggplot(scores, aes(x, y)) +\n    geom_hline(yintercept = 0, colour = \"grey50\", linetype = \"dashed\") +\n    geom_vline(xintercept = 0, colour = \"grey50\", linetype = \"dashed\") +\n    geom_point(aes(colour = site), alpha = 0.7, size = 1.5) +\n    geom_segment(data = arrows, aes(x = 0, y = 0, xend = x, yend = y),\n                 arrow = arrow(length = unit(0.2, \"cm\")), linewidth = 0.6) +\n    geom_label_repel(data = arrows, aes(label = substance), fontface = \"bold\",\n                     size = 3.5, label.size = 0, fill = scales::alpha(\"white\", 0.7)) +\n    coord_equal() +\n    labs(x = sprintf(\"PC%d (%.1f %% Varianz)\", i, 100 * ev[i]),\n         y = sprintf(\"PC%d (%.1f %% Varianz)\", j, 100 * ev[j]),\n         title = \"PCA-Biplot\", colour = \"Messstelle\") +\n    theme_bw()\n}\n\n\nbiplot_pca(pca_full, site_labels, pcs = c(1, 2))\n\n\n\n\n\n\n\nbiplot_pca(pca_full, site_labels, pcs = c(1, 3))\n\n\n\n\n\n\n\nbiplot_pca(pca_full, site_labels, pcs = c(2, 3))",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#einbettungen",
+    "href": "mldl/ml_clustering.html#einbettungen",
+    "title": "Unsupervised Learning",
+    "section": "6.1 Einbettungen",
+    "text": "6.1 Einbettungen\n\nset.seed(42)\nemb_umap &lt;- umap(X_prep, n_neighbors = 15, min_dist = 0.1)\n\n# t-SNE mit den (skalierten) PCA-Scores initialisieren\nset.seed(42)\npca_init &lt;- pca_full$x[, 1:2] / sd(pca_full$x[, 1]) * 1e-4\nemb_tsne &lt;- Rtsne(X_prep, dims = 2, perplexity = min(30, (n - 1) / 3),\n                  Y_init = pca_init, pca = FALSE, check_duplicates = FALSE)$Y\n\nemb &lt;- list(PCA = pca_full$x[, 1:2], UMAP = emb_umap, `t-SNE` = emb_tsne)",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#k-means-wahl-von-k",
+    "href": "mldl/ml_clustering.html#k-means-wahl-von-k",
+    "title": "Unsupervised Learning",
+    "section": "6.2 k-Means: Wahl von k",
+    "text": "6.2 k-Means: Wahl von k\n\nks &lt;- 1:8\nd_samples &lt;- dist(X_prep)\n\nwss &lt;- sapply(ks, function(k) {\n  set.seed(0); kmeans(X_prep, centers = k, nstart = 20)$tot.withinss\n})\nsil &lt;- sapply(ks[-1], function(k) {\n  set.seed(0)\n  km &lt;- kmeans(X_prep, centers = k, nstart = 20)\n  mean(silhouette(km$cluster, d_samples)[, \"sil_width\"])\n})\nbest_k &lt;- ks[-1][which.max(sil)]\ncat(sprintf(\"k-Means: beste Silhouette bei k = %d (%.3f)\\n\", best_k, max(sil)))\n\nk-Means: beste Silhouette bei k = 2 (0.393)\n\np_elbow &lt;- ggplot(data.frame(k = ks, wss = wss), aes(k, wss)) +\n  geom_line() + geom_point() + scale_x_continuous(breaks = ks) +\n  labs(x = \"k\", y = \"Summe der quadrierten Abstände\", title = \"Elbow-Methode\") + theme_bw()\np_sil &lt;- ggplot(data.frame(k = ks[-1], sil = sil), aes(k, sil)) +\n  geom_line() + geom_point() + scale_x_continuous(breaks = ks) +\n  labs(x = \"k\", y = \"Mittlere Silhouette\", title = \"Silhouette-Methode\") + theme_bw()\np_elbow + p_sil\n\n\n\n\n\n\n\nset.seed(0)\nkm_labels &lt;- kmeans(X_prep, centers = best_k, nstart = 20)$cluster",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#hdbscan",
+    "href": "mldl/ml_clustering.html#hdbscan",
+    "title": "Unsupervised Learning",
+    "section": "6.3 HDBSCAN",
+    "text": "6.3 HDBSCAN\nHDBSCAN ist dichtebasiert, bestimmt die Anzahl der Cluster selbst und kennzeichnet Ausreißer als Rauschen (im R-Paket dbscan mit Cluster 0).\n\nhdb_labels &lt;- hdbscan(X_prep, minPts = max(5, n %/% 20))$cluster\ncat(sprintf(\"HDBSCAN: %d Cluster, %.1f %% Rauschen\\n\",\n            length(setdiff(unique(hdb_labels), 0)), 100 * mean(hdb_labels == 0)))\n\nHDBSCAN: 2 Cluster, 28.4 % Rauschen",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#vergleich-mit-den-messstellen",
+    "href": "mldl/ml_clustering.html#vergleich-mit-den-messstellen",
+    "title": "Unsupervised Learning",
+    "section": "6.4 Vergleich mit den Messstellen",
+    "text": "6.4 Vergleich mit den Messstellen\n\nfor (res in list(list(\"k-Means\", km_labels), list(\"HDBSCAN\", hdb_labels))) {\n  cat(sprintf(\"\\n%s: Adjusted Rand Index gegenüber Messstelle = %.3f\\n\",\n              res[[1]], adjustedRandIndex(site_labels, res[[2]])))\n  print(table(Messstelle = site_labels, Cluster = res[[2]]))\n}\n\n\nk-Means: Adjusted Rand Index gegenüber Messstelle = 0.332\n                          Cluster\nMessstelle                   1   2\n  Downstream                 0 744\n  WWTP-Airport             744   0\n  WWTP-Airport-IndustryA     6 738\n  WWTP-Airport-IndustryA-B   0 744\n\nHDBSCAN: Adjusted Rand Index gegenüber Messstelle = 0.258\n                          Cluster\nMessstelle                   0   1   2\n  Downstream               100   0 644\n  WWTP-Airport             194 550   0\n  WWTP-Airport-IndustryA   371   0 373\n  WWTP-Airport-IndustryA-B 179   0 565\n\n\n\nscatter_emb &lt;- function(xy, labels, title, legend_title) {\n  d &lt;- data.frame(x = xy[, 1], y = xy[, 2], label = as.character(labels))\n  if (legend_title == \"HDBSCAN\") d$label[d$label == \"0\"] &lt;- \"Rauschen\"\n  groups   &lt;- setdiff(sort(unique(d$label)), \"Rauschen\")\n  cols_emb &lt;- setNames(scales::hue_pal()(length(groups)), groups)\n  if (\"Rauschen\" %in% d$label) cols_emb &lt;- c(cols_emb, Rauschen = \"lightgrey\")\n  ggplot(d, aes(x, y, colour = label)) +\n    geom_point(size = 0.8, alpha = 0.8) +\n    scale_colour_manual(values = cols_emb, name = legend_title) +\n    labs(title = title, x = NULL, y = NULL) +\n    theme_bw() +\n    theme(axis.text = element_blank(), axis.ticks = element_blank())\n}\n\nrows_lab &lt;- list(Messstelle = site_labels, `k-Means` = km_labels, HDBSCAN = hdb_labels)\nplots &lt;- list()\nfor (rname in names(rows_lab)) {\n  for (ename in names(emb)) {\n    plots[[length(plots) + 1]] &lt;- scatter_emb(emb[[ename]], rows_lab[[rname]],\n                                              paste(ename, \"-\", rname), rname)\n  }\n}\nwrap_plots(plots, ncol = 3, guides = \"collect\")",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#optional-einfluss-von-n_neighbors-auf-umap",
+    "href": "mldl/ml_clustering.html#optional-einfluss-von-n_neighbors-auf-umap",
+    "title": "Unsupervised Learning",
+    "section": "6.5 Optional: Einfluss von n_neighbors auf UMAP",
+    "text": "6.5 Optional: Einfluss von n_neighbors auf UMAP\nZum Ausführen eval = TRUE setzen.\n\nplots_u &lt;- lapply(c(5, 15, 30), function(nn) {\n  set.seed(42)\n  e &lt;- umap(X_prep, n_neighbors = nn, min_dist = 0.1)\n  ggplot(data.frame(x = e[, 1], y = e[, 2], site = site_labels), aes(x, y, colour = site)) +\n    geom_point(size = 0.8, alpha = 0.8) +\n    labs(title = sprintf(\"UMAP (n_neighbors = %d)\", nn), x = \"UMAP1\", y = \"UMAP2\",\n         colour = \"Messstelle\") +\n    theme_bw()\n})\nwrap_plots(plots_u, ncol = 3, guides = \"collect\")",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#wahl-von-k",
+    "href": "mldl/ml_clustering.html#wahl-von-k",
+    "title": "Unsupervised Learning",
+    "section": "7.1 Wahl von k",
+    "text": "7.1 Wahl von k\n\ndf_n   &lt;- drop_na(df, all_of(cols))\nsite_n &lt;- df_n$site\nX_raw  &lt;- as.matrix(df_n[, cols])\nstopifnot(\"NMF braucht nicht-negative Werte\" = all(X_raw &gt;= 0))\n\nX_nmf &lt;- sweep(X_raw, 2, apply(X_raw, 2, sd), \"/\")   # gleiches Gewicht je Substanz\n# Alternative für sehr schiefe Daten: log1p(X_raw), danach durch die Standardabweichung teilen\n\nks_nmf &lt;- 1:(length(cols) - 1)\nerrs &lt;- sapply(ks_nmf, function(k) nmf_mu(X_nmf, k, n_start = 3)$err)\n\nggplot(data.frame(k = ks_nmf, err = errs), aes(k, err)) +\n  geom_line() + geom_point(size = 2) +\n  scale_x_continuous(breaks = ks_nmf) +\n  labs(x = \"Anzahl Profile k\", y = \"Rekonstruktionsfehler (Frobenius)\",\n       title = \"NMF: Wahl von k (Knick suchen)\") +\n  theme_bw()",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
+    ]
+  },
+  {
+    "objectID": "mldl/ml_clustering.html#profile-und-ihre-beiträge",
+    "href": "mldl/ml_clustering.html#profile-und-ihre-beiträge",
+    "title": "Unsupervised Learning",
+    "section": "7.2 Profile und ihre Beiträge",
+    "text": "7.2 Profile und ihre Beiträge\n\nk_nmf   &lt;- 3                                        # nach Blick auf den Knick anpassen\nnmf_fit &lt;- nmf_mu(X_nmf, k_nmf)\nW &lt;- nmf_fit$W                                      # Proben x Profile\nH &lt;- nmf_fit$H                                      # Profile x Substanzen\n\ncomp_names &lt;- paste(\"Profil\", 1:k_nmf)\nrownames(H) &lt;- comp_names; colnames(W) &lt;- comp_names\nH_norm &lt;- H / apply(H, 1, max)                      # jedes Profil auf seine größte Substanz normieren\n\npheatmap(H_norm, cluster_rows = FALSE, cluster_cols = FALSE,\n         color = viridisLite::viridis(100), breaks = seq(0, 1, length.out = 101),\n         display_numbers = TRUE, number_format = \"%.2f\",\n         main = \"NMF-Profile (Gewicht der Substanzen)\")\n\n\n\n\n\n\n\nas.data.frame(W / rowSums(W)) |&gt;\n  mutate(site = factor(site_n, levels = sites_order)) |&gt;\n  group_by(site) |&gt;\n  summarise(across(everything(), mean)) |&gt;\n  pivot_longer(-site, names_to = \"profile\", values_to = \"contribution\") |&gt;\n  ggplot(aes(site, contribution, fill = profile)) +\n  geom_col(colour = \"white\") +\n  scale_fill_brewer(palette = \"Set2\") +\n  labs(x = NULL, y = \"Mittlerer relativer Beitrag\", fill = NULL,\n       title = \"Beitrag der Profile je Messstelle\") +\n  theme_bw() + theme(axis.text.x = element_text(angle = 30, hjust = 1))\n\n\n\n\n\n\n\n\n\nas.data.frame(W) |&gt;\n  mutate(site = factor(site_n, levels = sites_order)) |&gt;\n  pivot_longer(-site, names_to = \"profile\", values_to = \"weight\") |&gt;\n  ggplot(aes(site, weight, fill = site)) +\n  geom_boxplot(outlier.size = 0.8) +\n  facet_wrap(~ profile, scales = \"free_y\") +\n  labs(x = NULL, y = \"Beitrag\") +\n  theme_bw() +\n  theme(legend.position = \"none\", axis.text.x = element_text(angle = 35, hjust = 1))\n\n\n\n\n\n\n\nX_hat &lt;- W %*% H\nr2 &lt;- 1 - sum((X_nmf - X_hat)^2) / sum(sweep(X_nmf, 2, colMeans(X_nmf))^2)\ncat(sprintf(\"NMF mit %d Profilen: R² der Rekonstruktion = %.3f\\n\", k_nmf, r2))\n\nNMF mit 3 Profilen: R² der Rekonstruktion = 0.702",
+    "crumbs": [
+      "ML / DL",
+      "Unsupervised Learning"
     ]
   }
 ]
